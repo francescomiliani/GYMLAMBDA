@@ -439,6 +439,10 @@ Con `action: cancel` e l'ID restituito da `bookings`, il client verifica che l'i
 cancellabile e avvisa dopo la conferma. La schedule precedente non riconosce comunque una
 prenotazione esistente.
 
+## Pacchetto .skill per Claude desktop e claude.ai
+
+`scripts/package_skill.sh` genera `build/gymbooking.skill` (ignorato da Git) da `.claude/skills/gymbooking/`, nel formato accettato dall'upload delle skill (zip senza voci di directory). Con un percorso come argomento scrive altrove, per esempio `scripts/package_skill.sh ~/Desktop/gymbooking.skill`. La skill usa `curl` e file locali: non funziona dove manca una shell.
+
 ## Deploy e aggiornamento Lambda
 
 I comandi seguenti si eseguono dalla radice del repository e usano le risorse dell'account
