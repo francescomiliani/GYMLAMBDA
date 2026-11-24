@@ -220,8 +220,8 @@ class TelegramBotTests(unittest.TestCase):
 
     def test_read_formatting_and_splitting(self):
         cases = [
-            ('bookings', {'id': '123', 'description': 'Yoga', 'isOnWaitlist': False}, ['ID impegno: 123', 'Descrizione: Yoga', 'In lista d’attesa: False']),
-            ('activities', {'id': '456', 'name': 'Pilates'}, ['ID attività: 456', 'Attività: Pilates']),
+            ('bookings', {'id': '123', 'description': 'Yoga', 'isOnWaitlist': False, 'canDelete': True}, ['ID impegno: 123', '🏋️ Yoga', '🗑️ Cancellabile']),
+            ('activities', {'id': '456', 'name': 'Pilates'}, ['ID attività: 456', '🏋️ Pilates']),
             ('schedule', {'AppointmentId': '789', 'TimeStart': '18:00', 'Notes': 'Prenota'}, ['ID appuntamento: 789', 'Ora: 18:00', 'Note: Prenota']),
         ]
         for action, item, expected in cases:
@@ -230,6 +230,18 @@ class TelegramBotTests(unittest.TestCase):
                 for part in expected:
                     self.assertIn(part, text)
                 self.assertIn('nessun risultato', telegram_bot._format_read(action, {action: []}))
+        booking = telegram_bot._format_read('bookings', {'bookings': [{
+            'description': 'Yoga', 'DateStart': '24/11/2026', 'TimeStart': '18:30',
+            'TimeDuration': '60 min', 'isOnWaitlist': True, 'isService': True,
+            'canDelete': False, 'canDeleteFromWaitlist': True, 'canMoveToAttendants': True,
+        }]})
+        for part in ('24/11/2026 · 18:30', '60 min', '⏳ In lista d’attesa', '🩺 Servizio',
+                     '🔒 Non cancellabile', '🚪 Uscita dalla lista consentita', '✅ Conferma dalla lista consentita'):
+            self.assertIn(part, booking)
+        self.assertNotIn('False', booking)
+        activity = telegram_bot._format_read('activities', {'activities': [{'name': 'Yoga', 'description': '', 'flags': 'Classes'}]})
+        self.assertIn('📋 Classes', activity)
+        self.assertNotIn('Descrizione:', activity)
         text = telegram_bot._format_read('activities', {'activities': [{'name': '🧘' * 2500}]})
         telegram_bot._send('token', 123, text)
         chunks = [call.kwargs['json']['text'] for call in self.post.call_args_list]

@@ -136,7 +136,36 @@ def _format_read(action, result):
     for item in items:
         if not isinstance(item, dict):
             raise ValueError('Risultato non valido')
-        fields = [f'{label}: {item[key]}' for key, label in FIELDS[action] if key in item and item[key] is not None]
+        if action == 'activities':
+            fields = [f"🏋️ {item['name']}"] if item.get('name') else []
+            if item.get('description'):
+                fields.append(f"📆 {item['description']}")
+            if item.get('flags'):
+                fields.append(f"📋 {item['flags']}")
+            if item.get('id') is not None:
+                fields.append(f"🔖 ID attività: {item['id']}")
+        elif action == 'bookings':
+            fields = [f"🏋️ {item['description']}"] if item.get('description') else []
+            when = ' · '.join(str(item[key]) for key in ('DateStart', 'TimeStart') if item.get(key))
+            if when:
+                fields.append(f'📅 {when}')
+            if item.get('TimeDuration'):
+                fields.append(f"⏱️ {item['TimeDuration']}")
+            if item.get('isOnWaitlist'):
+                fields.append('⏳ In lista d’attesa')
+            if item.get('isService'):
+                fields.append('🩺 Servizio')
+            if item.get('canDelete') is not None:
+                fields.append('🗑️ Cancellabile' if item['canDelete'] else '🔒 Non cancellabile')
+            if item.get('canDeleteFromWaitlist'):
+                fields.append('🚪 Uscita dalla lista consentita')
+            if item.get('canMoveToAttendants'):
+                fields.append('✅ Conferma dalla lista consentita')
+            for key, label in [('id', 'ID impegno'), ('appointmentId', 'ID appuntamento'), ('activityId', 'ID attività')]:
+                if item.get(key) is not None:
+                    fields.append(f'🔖 {label}: {item[key]}')
+        else:
+            fields = [f'{label}: {item[key]}' for key, label in FIELDS[action] if key in item and item[key] is not None]
         sections.append('\n'.join(fields) if fields else 'Nessun campo disponibile')
     return titles[action] + ':\n\n' + '\n\n'.join(sections)
 
