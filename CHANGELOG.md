@@ -4,12 +4,19 @@ Questo changelog descrive i cambiamenti rilevanti per chi usa GymBooking. Le fun
 
 ## Non rilasciato
 
-- **Stile uniforme e leggibilità su Telegram:** uniformate con emoji e schede multi-riga le notifiche di prenotazione, cancellazione e lista d'attesa, la didascalia di `palestra.ics`, le viste di `/schedule`, `/status`, `/bookings`, le conferme e gli avvisi su azioni già ricevute.
-- **File `.ics` e Google Calendar:** il file allegato ora riporta il titolo reale dell'attività, l'identificativo univoco della prenotazione per evitare duplicati e i promemoria a 12 ore e 1 ora (coerenti con gli eventi su Google Calendar); le conferme mostrano l'esito della sincronizzazione con Google Calendar e inviano il testo prima del file. Nota: Google Calendar ignora i colori nei file `.ics` importati manualmente, quindi gli eventi verdi richiedono il collegamento OAuth API attivo.
-- **Cancellazione automatica del ripiego:** quando la prima scelta in lista d'attesa passa a confermata, il controllo periodico cancella automaticamente l'eventuale ripiego sala attrezzi di priorità inferiore impostato nelle preferenze e rimuove il relativo evento da Google Calendar.
-- **Orari aggiornati dal portale:** `/orari` legge e conserva in cache per 24 ore la griglia reale di sala attrezzi e corsi dal portale Sportrick (incluso `Mobility` il venerdì alle 13:30), con pulsante di aggiornamento manuale.
-- **Rinnovo semplificato di Google Calendar:** lo script locale per il consenso OAuth riutilizza le credenziali client già salvate e sceglie automaticamente una porta locale libera.
-- **Lettura più chiara delle attività e degli impegni nel bot Telegram:** mostra in modo più leggibile orari, durata, lista d'attesa, tipo di servizio e possibilità di cancellazione o conferma. Gli esiti booleani non vengono più presentati come valori grezzi.
+Rigenerato dai commit `20fea9a`..`e9ec8a3`, nel formato italiano del repository.
+
+### Novità
+
+- **Orari dal portale:** `/orari` legge la griglia reale di sala attrezzi e corsi dal portale Sportrick, la conserva in cache per 24 ore e offre un pulsante per aggiornarla subito. Il venerdì alle 13:30 ora c'è `Mobility` al posto di Functional Training.
+- **Cancellazione automatica del ripiego:** quando la prima scelta in lista d'attesa viene confermata, il controllo periodico cancella da solo il ripiego sala attrezzi di priorità inferiore (per esempio le 07:00 se passano le 08:00), lo toglie da Google Calendar e avvisa su Telegram. Per corsi o altri impegni restano i pulsanti manuali.
+
+### Miglioramenti
+
+- **Messaggi Telegram uniformi:** prenotazione, cancellazione e lista d'attesa usano schede multi-riga con emoji. Lo stesso stile vale per la didascalia di `palestra.ics`, per `/schedule`, `/status`, `/bookings`, per le conferme e per gli avvisi su azioni già ricevute, che non mostrano più dati grezzi.
+- **File `.ics` coerente con Google Calendar:** riporta il titolo reale dell'attività, un identificativo univoco della prenotazione (niente duplicati) e i promemoria a 12 ore e 1 ora. Il messaggio di conferma indica l'esito della sincronizzazione con Google Calendar e arriva prima del file. Google Calendar ignora il colore dei file `.ics` importati a mano: gli eventi verdi richiedono il collegamento OAuth attivo.
+- **Rinnovo di Google Calendar più semplice:** lo script locale riusa le credenziali già salvate e sceglie una porta libera.
+- **Attività e impegni più leggibili:** orari, durata, lista d'attesa, tipo di servizio e possibilità di cancellare sono mostrati in modo chiaro.
 
 ## Storico non versionato
 
