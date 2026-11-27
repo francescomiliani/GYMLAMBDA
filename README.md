@@ -3,19 +3,19 @@
 Client Python e Lambda per consultare corsi e impegni sul portale Sportrick
 (`replywellnessTO`), prenotare e cancellare lezioni e inviare notifiche email e Telegram.
 
-**Stato:** la schedule `gym-booking-mwf-0700` è accesa dal 18/11/2026. Nel codice (dal
-19/11/2026) il guard prenota ogni giorno, a mezzanotte di Roma, la lezione a sette giorni
-se il suo giorno è in `/prefs`; su AWS la schedule resta `cron(0 0 ? * MON *)` finché non
-si distribuisce la nuova versione e si cambia l'espressione. Il target è la versione 1 del guard del bot, non la Lambda
-legacy. **Ogni invocazione con payload di prenotazione prenota davvero.**
+**Stato:** la schedule `gym-booking-mwf-0700` è accesa (`ENABLED`, `cron(0 0 ? * MON,TUE,WED,THU,FRI,SAT,SUN *)`,
+Europe/Rome) e punta alla **versione 5** di `scheduled_guard` (aggiornata il 27/11/2026 insieme a webhook,
+worker e `waitlist_watch`, non alla Lambda legacy). Ogni notte a mezzanotte di Roma prenota la lezione
+a sette giorni se il giorno è in `/prefs` (attualmente `MON`, `WED`, `FRI`: `08:00` con ripiego `07:00` e
+lista d'attesa automatica attiva). **Ogni invocazione con payload di prenotazione prenota davvero.**
 
 ## Risorse in esercizio
 
 | Risorsa | Valore |
 |---|---|
-| Funzione | `GymBooking-personale`, `eu-north-1` (Stoccolma), Python 3.12, 128 MB, timeout 60 s |
+| Funzione legacy | `GymBooking-personale`, `eu-north-1` (Stoccolma), Python 3.12, 128 MB, timeout 60 s |
 | Ruolo Lambda | `GymBooking-personale-lambda-role` (log + `sns:Publish`) |
-| Schedule | `gym-booking-mwf-0700`, `ENABLED` dal 18/11/2026, `cron(0 0 ? * MON *)`, `Europe/Rome`, finestra `OFF`, target guard versione 1 |
+| Schedule | `gym-booking-mwf-0700`, `ENABLED`, `cron(0 0 ? * MON,TUE,WED,THU,FRI,SAT,SUN *)`, `Europe/Rome`, finestra `OFF`, target guard versione 5 |
 | Topic notifiche | `arn:aws:sns:eu-north-1:163876584948:GymBooking-notifiche` |
 | Variabili d'ambiente | `SPORTRICK_USERNAME`, `SPORTRICK_PASSWORD`, `SNS_TOPIC_ARN`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` |
 | Prenotazioni verificate l'11/11/2026 | mar 17 e mer 18 novembre 2026, 07:00 |
@@ -33,11 +33,11 @@ Il repository contiene un bot privato, gestito con Terraform (`infra/terraform`,
 SSM Parameter Store (`/gymbot/*`, SecureString). Pacchetto: `python3 scripts/build_bot_package.py --with-deps`,
 poi `infra/scripts/tf.sh plan` e, con l'approvazione dell'utente, `apply`. Rollback: `deleteWebhook` su Telegram e `terraform destroy` solo con approvazione esplicita (la tabella contiene lo stato del bot). La concorrenza riservata del
 webhook non è utilizzabile (limite account): modifiche schedule concorrenti non sono serializzate.
-La schedule `gym-booking-mwf-0700` è `ENABLED` dal 18/11/2026: lunedì a mezzanotte (ora di Roma) prenota la sala attrezzi delle 07:00 di lunedì, mercoledì e venerdì di quella settimana (stato AWS; il codice dal 19/11/2026 prenota invece ogni giorno la lezione a sette giorni; l'espressione su AWS è già `MON,TUE,...,SUN` e il target è la versione 4 del guard). Il trigger punta alla versione 1 del guard, con retry 0. `/enable` dal bot resta bloccato. Un deploy richiede un'approvazione esplicita e non tocca `GymBooking-personale`.
+La schedule `gym-booking-mwf-0700` è `ENABLED` (`cron(0 0 ? * MON,TUE,WED,THU,FRI,SAT,SUN *)`, ora di Roma) e punta alla versione 5 del guard (aggiornata il 27/11/2026, retry 0). Ogni notte a mezzanotte verifica la lezione a sette giorni se il giorno è in `/prefs` (attualmente `MON`, `WED`, `FRI`: `08:00` con ripiego `07:00`). `/enable` dal bot resta bloccato. Un deploy richiede un'approvazione esplicita e non tocca `GymBooking-personale`.
 
 Lista d'attesa automatica (codice del 19/11/2026, distribuito il 19/11/2026: guard versione 4, Lambda `gymbot-waitlist-watch` e schedule attive): il guard passa `waitlist: true` al flusso di prenotazione. Se la prima scelta (per esempio le 07:00) è piena, prenota il primo orario libero tra i ripieghi di `/prefs` (per esempio le 08:00) e poi entra anche nella lista d'attesa della prima scelta. Se sono tutti pieni entra solo in lista (esito `waitlisted`, nessun evento in calendario). È un interruttore: `/waitlist` mostra lo stato, `/waitlist off` e `/waitlist on` lo cambiano (con conferma; stato in `state#waitlist_auto`, acceso se assente). Spento, il guard non passa `waitlist` e prenota come prima. Un errore o un esito incerto sulla lista non nasconde la prenotazione e non viene ritentato. Il payload legacy senza `waitlist` non cambia.
-L'avviso di promozione non dipende dall'interruttore (serve anche per le liste fatte a mano); per fermarlo si mette `waitlist_watch_enabled = false` in Terraform. La Lambda `waitlist_watch` (schedule `gymbot-waitlist-watch`, ogni 30 minuti dalle 06:00 alle 22:30 Europe/Rome, circa 1.000 invocazioni al mese, nel free tier) legge gli impegni sul portale, confronta con l'ultimo stato (`state#waitlist_seen`) e, quando una voce passa da lista a partecipante, manda su Telegram il messaggio, scrive l'evento su Google Calendar e invia il file `.ics`. Con un altro impegno lo stesso giorno aggiunge i pulsanti per cancellarne uno. Non muta mai il portale. Vede anche le liste fatte dal sito. L'email del Wellness Team non serve: non arriva a nessuna Lambda senza dominio e SES, e inoltrarla su Gmail costerebbe più codice del polling.
-Ogni evento di prenotazione su Google Calendar è verde (`colorId` 10); gli eventi già scritti vengono ricolorati una volta con un `/calendar`. Ogni prenotazione confermata manda anche il file `.ics`, non solo quando Google fallisce.
+L'avviso di promozione non dipende dall'interruttore (serve anche per le liste fatte a mano); per fermarlo si mette `waitlist_watch_enabled = false` in Terraform. La Lambda `waitlist_watch` (schedule `gymbot-waitlist-watch`, ogni 30 minuti dalle 06:00 alle 22:30 Europe/Rome, circa 1.000 invocazioni al mese, nel free tier) legge gli impegni sul portale, confronta con l'ultimo stato (`state#waitlist_seen`) e, quando una voce passa da lista a partecipante, manda su Telegram il messaggio, scrive l'evento su Google Calendar e invia il file `.ics`. Se lo stesso giorno è presente un ripiego sala attrezzi di priorità inferiore in `/prefs` (es. `07:00` dopo promozione alle `08:00`), lo cancella automaticamente sul portale e su Google Calendar (senza ritentare su esito incerto); per altri impegni propone i pulsanti per cancellarne uno. Vede anche le liste fatte dal sito. L'email del Wellness Team non serve: non arriva a nessuna Lambda senza dominio e SES, e inoltrarla su Gmail costerebbe più codice del polling.
+Ogni evento di prenotazione su Google Calendar è verde (`colorId` 10); gli eventi già scritti vengono ricolorati una volta con un `/calendar`. Il file `.ics` include anche i promemoria a 12 ore e 1 ora, ma Google Calendar ignora i colori nei file `.ics` importati a mano (il verde richiede il collegamento OAuth API). Ogni prenotazione confermata manda il testo e poi il file `.ics`.
 
 Il menu consente di consultare attività e impegni, scegliere giorno e lezione e
 confermare le operazioni; sono disponibili anche comandi testuali in `/help`. Le
@@ -45,7 +45,7 @@ prenotazioni e le azioni sulla lista d'attesa possono modificare realmente il po
 Per un esito incerto verifica gli impegni prima di riprovare. I servizi non supportati
 non sono prenotabili dal bot.
 
-Altri comandi: `/orari` (griglia sala attrezzi e corsi, da [foto in repo](docs/reference/orari-palestra.md)),
+Altri comandi: `/orari` (griglia sala attrezzi e corsi dal portale Sportrick, con cache e aggiornamento),
 `/prefs MON 07:00,12:30` (orari preferiti per giorno con fallback in ordine, con conferma),
 `/skip DATA` (salta una lezione), `/status` (schedule, ultima esecuzione, coda Telegram)
 e `/calendar` (scrive gli impegni futuri su Google Calendar; se manca il collegamento allega un file `.ics`).
@@ -280,14 +280,14 @@ significano tre tentativi. Prima di aggiungerne altre va resa idempotente.
 | Voce | Valore |
 |---|---|
 | Nome | `gym-booking-mwf-0700` |
-| Stato | `ENABLED` dal 18/11/2026 |
-| Espressione | `cron(0 0 ? * MON *)` |
+| Stato | `ENABLED` |
+| Espressione | `cron(0 0 ? * MON,TUE,WED,THU,FRI,SAT,SUN *)` |
 | Fuso | `Europe/Rome` (DST gestito da AWS) |
 | Finestra | `FlexibleTimeWindow: OFF` |
-| Target | versione 1 di `scheduled_guard` |
-| Effetto | lunedì, mercoledì e venerdì della stessa settimana, sala attrezzi alle 07:00 |
+| Target | versione 5 di `scheduled_guard` |
+| Effetto | ogni giorno a mezzanotte prenota a 7 giorni se in `/prefs` (oggi `MON/WED/FRI`: `08:00` -> `07:00`) |
 | Ruolo | `GymBooking-personale-scheduler-role` |
-| Retry | scheduler 0 entro 60 secondi; Lambda versione 1 retry 0 |
+| Retry | scheduler 0 entro 60 secondi; Lambda versione 5 retry 0 |
 
 I retry di Scheduler riguardano la **consegna dell'evento**. Lambda gestisce separatamente i
 retry delle invocazioni asincrone; in assenza di configurazione dedicata può riprovare due
@@ -386,8 +386,8 @@ nell'iscrizione SNS, quindi non finisce nel repo.
 |---|---|
 | Variabile Lambda | `SNS_TOPIC_ARN` |
 | Permesso | `sns:Publish` sul topic, policy inline `PublishBookingNotifications` nel ruolo della Lambda |
-| Oggetto | `GymBooking: prenotazione confermata` |
-| Corpo | `2026-11-18 07:00 - SALA ATTREZZI - prenotazione confermata` |
+| Oggetto | `GymBooking: prenotazione confermata` (solo ASCII) |
+| Corpo | `🎉 Prenotazione confermata!` / `🏋️ SALA ATTREZZI` / `📅 2026-12-04 · ⏰ 08:00` (+ stato calendario e lista d'attesa) |
 
 La funzione invia un avviso sia per le prenotazioni sia per le cancellazioni
 confermate. Se sono configurati `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID`, invia lo stesso

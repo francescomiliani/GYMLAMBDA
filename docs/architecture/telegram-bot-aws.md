@@ -3,7 +3,7 @@ title: Telegram bot on AWS
 type: architecture
 status: canonical
 owner: gymbooking
-last-verified: 2026-11-19
+last-verified: 2026-11-27
 relevant-code:
   - infra/terraform/lambda_bot.tf
   - lambda_function/telegram_bot.py
@@ -24,7 +24,7 @@ relevant-code:
 # Telegram bot on AWS
 
 Bot privato per consultare e gestire le prenotazioni Sportrick e controllare la
-schedule. Stack CloudFormation `gymbot-telegram`, account `163876584948`,
+schedule. Infrastruttura gestita con Terraform (ex stack `gymbot-telegram`), account `163876584948`,
 regione `eu-north-1`, profilo CLI `aws-personale`.
 
 ## Architettura implementata
@@ -56,17 +56,17 @@ verificare prima di operare.
 |---|---|
 | Lambda webhook (`telegram_bot`) | Function URL pubblica `AuthType: NONE`. Verifica secret e utente autorizzato, registra conferme, accoda lavoro. Risponde 403 senza secret, 405 su GET. |
 | Lambda worker (`telegram_worker`) | Esegue letture e mutazioni in modo asincrono, notifica l'esito. Timeout 180 s, retry asincroni 0. |
-| Lambda guardia (`scheduled_guard`) | Target della schedule, versione 1. At-most-once per occorrenza. |
-| Lambda `waitlist_watch` | Schedule `gymbot-waitlist-watch` (30 minuti, 06:00-22:30). Solo letture sul portale; avvisa quando una voce passa da lista a partecipante. Timeout 60 s, retry 0. Risorse in `infra/terraform/waitlist_watch.tf`, non nello stack SAM. |
+| Lambda guardia (`scheduled_guard`) | Target della schedule, versione 5. At-most-once per occorrenza. |
+| Lambda `waitlist_watch` | Schedule `gymbot-waitlist-watch` (30 minuti, 06:00-22:30). Controlla gli impegni sul portale: avvisa quando una voce passa da lista a partecipante e, se la voce promossa è sala attrezzi, cancella automaticamente l'eventuale ripiego di priorità inferiore in `/prefs`. Timeout 60 s, retry 0. Risorse in `infra/terraform/waitlist_watch.tf`, non nello stack SAM. |
 | DynamoDB | Una tabella provisioned 1 RCU / 1 WCU, TTL su `purge_at`. Conferme, deduplica, stato dei job. |
 | SSM Parameter Store | Cinque `SecureString` Standard `/gymbot/*`, chiave AWS managed `alias/aws/ssm`, lette a runtime da `ssm_config.get_secret`. |
 | CloudWatch Logs | Un log group per funzione, retention 7 giorni. |
 | S3 | Bucket dello state Terraform `gymbooking-tfstate-<account>`. Il bucket SAM dei vecchi pacchetti resta (non piu' usato). |
 | IAM | Ruoli dedicati. `ssm:GetParameter` sugli ARN esatti, DynamoDB limitato alla tabella. |
 
-Risorse preesistenti, non gestite dallo stack: Lambda `GymBooking-personale`
-(legacy, non idempotente) e schedule `gym-booking-mwf-0700` (`ENABLED` dal
-2026-11-18, retry di consegna 0, target la versione 1 del guard).
+Risorse preesistenti importate in Terraform: Lambda `GymBooking-personale`
+(legacy, non idempotente) e schedule `gym-booking-mwf-0700` (`ENABLED`,
+`cron(0 0 ? * MON,TUE,WED,THU,FRI,SAT,SUN *)` in `Europe/Rome`, retry di consegna 0, target la versione 5 del guard).
 
 ## Invarianti
 
@@ -87,7 +87,7 @@ Risorse preesistenti, non gestite dallo stack: Lambda `GymBooking-personale`
 
 ## Preferenze e fallback
 
-Dati nella stessa tabella DynamoDB (`state#prefs`, `state#skip#DATA`, `state#last_run`).
+Dati nella stessa tabella DynamoDB (`state#prefs`, `state#skip#DATA`, `state#last_run`, `state#orari_cache` con TTL 24 ore).
 
 - `/prefs` mostra, `/prefs MON 07:00,12:30` imposta (con conferma), `/prefs MON off` toglie il giorno.
   Gli orari sono i sei slot da un'ora della sala attrezzi (`timetable.GYM_SLOTS`: 07:00, 08:00, 12:30, 13:30, 18:15, 19:15; `/disponibilita` ne mostra la griglia dal vivo) in ordine di priorita': prima
@@ -104,7 +104,7 @@ Dati nella stessa tabella DynamoDB (`state#prefs`, `state#skip#DATA`, `state#las
 - Il corso (sala corsi) e' previsto nel modello (`activity` per voce) ma oggi le preferenze validano
   solo la sala attrezzi.
 
-Sezione verificata sul codice e sui test il 2026-11-18. Lo stesso giorno lo stack `gymbot-telegram` è in `UPDATE_COMPLETE` e la schedule `gym-booking-mwf-0700` è `ENABLED` sulla versione 1 del guard.
+Sezione verificata sul codice, sui test e su AWS il 2026-11-27 (`state#prefs` su `MON`, `WED`, `FRI` = `08:00` con ripiego `07:00`; schedule `gym-booking-mwf-0700` `ENABLED` sulla versione 5 del guard).
 
 ## Calendario
 
@@ -112,18 +112,16 @@ Sezione verificata sul codice e sui test il 2026-11-18. Lo stesso giorno lo stac
 Promemoria popup a 12 ore e a 1 ora, fuso `Europe/Rome`, evento verde (`colorId` 10). Servizi e liste d'attesa restano fuori.
 Un evento già salvato senza colore (`state#gcal#<id>` senza `color`) viene ricolorato con un `PATCH` al primo passaggio da `publish`/`sync`; se il `PATCH` fallisce l'evento resta com'è e si riprova.
 L'id dell'evento sta in `state#gcal#<id>` e la stessa `iCalUID` (`gymbooking-<id>@gymbooking`) evita
-un secondo evento se skill e Lambda scrivono entrambi. `publish` restituisce sempre il file `.ics` e ogni prenotazione confermata lo invia su Telegram, anche quando Google ha accettato la scrittura (Google deduplica per `iCalUID`). Il comando `/calendar` lo manda invece solo per le voci che Google non ha preso. Senza segreto, o se la chiamata fallisce,
+un secondo evento se skill e Lambda scrivono entrambi (`app.book()` risolve anche `booking_id` tramite `bookings()`). `publish` restituisce sempre il file `.ics` e ogni prenotazione confermata lo invia su Telegram dopo il messaggio testuale, anche quando Google ha accettato la scrittura (Google deduplica per `iCalUID`). Il file `.ics` include titolo reale, `CATEGORIES:Palestra`, `X-APPLE-CALENDAR-COLOR:#0b8043`, `COLOR:green` e due `VALARM` (-12h e -1h); Google Calendar ignora i colori nei `.ics` importati a mano, quindi il verde su Google Calendar dipende dall'API OAuth. Il comando `/calendar` manda il `.ics` solo per le voci che Google non ha preso. Senza segreto, o se la chiamata fallisce,
 il file è l'unico canale: un import ripetuto può duplicare, e cancellare sul
 portale non toglie un evento importato da file. La cancellazione confermata cancella l'evento
 Google quando l'id è noto.
 
-Il segreto è un JSON `client_id`, `client_secret`, `refresh_token`. Dal deploy del 2026-11-18
-worker e guard lo leggono da SSM (`SSM_GOOGLE_CALENDAR`, parametro `/gymbot/google-calendar`,
-SecureString creato lo stesso giorno). Il webhook non ha quella variabile: in produzione la
+Il segreto è un JSON `client_id`, `client_secret`, `refresh_token`. Worker, guard e `waitlist_watch` lo leggono da SSM (`SSM_GOOGLE_CALENDAR`, parametro `/gymbot/google-calendar`, SecureString rinnovato alla versione 2 il 2026-11-27). Il webhook non ha quella variabile: in produzione la
 scrittura passa dal worker.
 In locale skill e `local_bot` usano `~/.config/gymbooking/google-calendar.json` (permessi `0600`).
 Il client OAuth desktop si chiama GymBooking, scope `https://www.googleapis.com/auth/calendar.events`,
-progetto Cloud «My First Project». Il consenso una tantum è `scripts/google_calendar_auth.py`.
+progetto Cloud «My First Project». Il consenso una tantum è `scripts/google_calendar_auth.py` (riutilizza `client_id` e `client_secret` dal JSON locale se assenti dall'ambiente e apre una porta locale libera).
 Manca il segreto: la prenotazione resta confermata e si usa il file `.ics`.
 
 L'app OAuth è esterna, stato In production dal 2026-11-18. Homepage
@@ -133,7 +131,7 @@ L'app OAuth è esterna, stato In production dal 2026-11-18. Homepage
 Google segnala comunque che lo scope `calendar.events` va sottoposto a verifica: la review non
 è stata inviata.
 
-Sezione verificata sul codice, sui test e sul parametro SSM il 2026-11-18.
+Sezione verificata sul codice, sui test live e sul parametro SSM il 2026-11-27.
 
 ## Lista d'attesa
 
@@ -148,22 +146,20 @@ Sezione verificata sul codice, sui test e sul parametro SSM il 2026-11-18.
   il messaggio, scrive il calendario, manda il `.ics` e poi aggiorna lo stato. Se l'invio Telegram fallisce lo
   stato non cambia e si riprova alla lettura successiva (al peggio un doppione, mai un avviso perso). La prima
   lettura registra e basta. Per `canMoveToAttendants` offre una volta il pulsante di conferma.
-- **Doppio impegno.** Se lo stesso giorno ci sono altri impegni, i pulsanti `bc:<id>:<sid>` passano dal flusso
-  di conferma persistente del bot.
+- **Doppio impegno e cancellazione del ripiego.** Se la voce promossa è sala attrezzi ed esiste nello stesso giorno un altro impegno sala attrezzi con priorità inferiore in `/prefs` (es. `07:00` quando è passato `08:00`), `waitlist_watch` lo cancella automaticamente sul portale una sola volta (senza ritentativi su esito incerto) e rimuove il relativo evento da Google Calendar. Per altri impegni dello stesso giorno (es. corsi o orari non di ripiego) restano i pulsanti `bc:<id>:<sid>` con conferma persistente.
 - **Perché il polling.** L'email del Wellness Team arriva alla casella Reply: servirebbero un dominio con MX per
   SES (non gratis) oppure Gmail con push Pub/Sub, nuovo consenso e rinnovo del watch. Il polling costa 0 e vede
   anche le liste fatte dal sito. Ritardo massimo 30 minuti.
-- Nessun login sul portale se non alla lettura: la Lambda non prenota, non cancella e non esce dalle liste.
+- Nessuna prenotazione o modifica su altri tipi di impegno: la cancellazione automatica riguarda solo il ripiego sala attrezzi di priorità inferiore in `/prefs`.
 
 ## Schedule
 
-Dal 2026-11-18 `gym-booking-mwf-0700` è `ENABLED`. Espressione `cron(0 0 ? * MON *)`,
-fuso `Europe/Rome`: il lunedì a mezzanotte prenota la sala attrezzi delle 07:00 di
-lunedì, mercoledì e venerdì di quella stessa settimana. Il portale non accetta
-prenotazioni a nove giorni, quindi un solo trigger settimanale non può prendere
-il lunedì, il mercoledì e il venerdì della settimana dopo.
+Dal 2026-11-18 `gym-booking-mwf-0700` è `ENABLED`. Dal 2026-11-19 usa l'espressione
+`cron(0 0 ? * MON,TUE,WED,THU,FRI,SAT,SUN *)`, fuso `Europe/Rome`: ogni giorno a mezzanotte
+verifica lo stesso giorno sette giorni dopo (limite del portale, che rifiuta prenotazioni a
+nove giorni) e prenota solo se è presente in `/prefs` (attualmente `MON`, `WED`, `FRI` = `08:00` con ripiego `07:00`).
 
-Il target è la versione 1 di `scheduled_guard` (non `$LATEST`). Retry dello
+Il target è la versione 5 di `scheduled_guard` (non `$LATEST`). Retry dello
 scheduler e della Lambda: 0. Età massima dell'evento: 60 secondi. Il bot puo'
 consultare e disattivare la schedule. `/enable` dal bot resta bloccato: vedi
 `docs/decisions/0002-schedule-enable-blocked.md`. `BotScheduler.enable()` esiste

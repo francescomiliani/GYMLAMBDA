@@ -4,6 +4,11 @@ Questo changelog descrive i cambiamenti rilevanti per chi usa GymBooking. Le fun
 
 ## Non rilasciato
 
+- **Stile uniforme e leggibilità su Telegram:** uniformate con emoji e schede multi-riga le notifiche di prenotazione, cancellazione e lista d'attesa, la didascalia di `palestra.ics`, le viste di `/schedule`, `/status`, `/bookings`, le conferme e gli avvisi su azioni già ricevute.
+- **File `.ics` e Google Calendar:** il file allegato ora riporta il titolo reale dell'attività, l'identificativo univoco della prenotazione per evitare duplicati e i promemoria a 12 ore e 1 ora (coerenti con gli eventi su Google Calendar); le conferme mostrano l'esito della sincronizzazione con Google Calendar e inviano il testo prima del file. Nota: Google Calendar ignora i colori nei file `.ics` importati manualmente, quindi gli eventi verdi richiedono il collegamento OAuth API attivo.
+- **Cancellazione automatica del ripiego:** quando la prima scelta in lista d'attesa passa a confermata, il controllo periodico cancella automaticamente l'eventuale ripiego sala attrezzi di priorità inferiore impostato nelle preferenze e rimuove il relativo evento da Google Calendar.
+- **Orari aggiornati dal portale:** `/orari` legge e conserva in cache per 24 ore la griglia reale di sala attrezzi e corsi dal portale Sportrick (incluso `Mobility` il venerdì alle 13:30), con pulsante di aggiornamento manuale.
+- **Rinnovo semplificato di Google Calendar:** lo script locale per il consenso OAuth riutilizza le credenziali client già salvate e sceglie automaticamente una porta locale libera.
 - **Lettura più chiara delle attività e degli impegni nel bot Telegram:** mostra in modo più leggibile orari, durata, lista d'attesa, tipo di servizio e possibilità di cancellazione o conferma. Gli esiti booleani non vengono più presentati come valori grezzi.
 
 ## Storico non versionato

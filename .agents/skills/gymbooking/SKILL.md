@@ -114,7 +114,7 @@ La lista d'attesa può prenotare automaticamente o consumare crediti, secondo le
 - **Confermare il posto** (`canMoveToAttendants`): `POST $BASE/Booking/MoveToAttendants` form `appointmentId=<id impegno>`
   (non ancora provato dal vivo: serve un posto liberato).
 
-**Automatico (bot, dal codice del 2026-11-19, in attesa di deploy).** A mezzanotte il guard prenota il primo orario libero tra i ripieghi e, se la prima scelta è piena, entra anche nella sua lista d'attesa; se sono tutti pieni entra solo in lista. L'automatismo si accende o spegne con `/waitlist on|off` (`/waitlist` mostra lo stato; conferma come per `/prefs`). La Lambda `waitlist_watch` (ogni 30 minuti, 06:00-22:30) avvisa su Telegram quando si passa da lista a partecipante, scrive l'evento su Google Calendar e manda il `.ics`; con un altro impegno lo stesso giorno propone di cancellarne uno. L'email del Wellness Team non viene letta.
+**Automatico (bot, dal codice del 2026-11-27).** A mezzanotte il guard prenota il primo orario libero tra i ripieghi e, se la prima scelta è piena, entra anche nella sua lista d'attesa; se sono tutti pieni entra solo in lista. L'automatismo si accende o spegne con `/waitlist on|off` (`/waitlist` mostra lo stato; conferma come per `/prefs`). La Lambda `waitlist_watch` (ogni 30 minuti, 06:00-22:30) avvisa su Telegram quando si passa da lista a partecipante, scrive l'evento su Google Calendar e manda il `.ics`; se nello stesso giorno è presente un ripiego sala attrezzi di priorità inferiore in `/prefs`, lo cancella automaticamente (e lo toglie da Google Calendar), mentre per altri impegni propone di cancellarne uno. L'email del Wellness Team non viene letta.
 
 Dopo l'ingresso l'impegno compare in `GetCustomerAppointments` con `isOnWaitlist == true` e
 `canDeleteFromWaitlist == true`; usare l'`id` letto lì per uscire e rileggere gli impegni per verificare.
@@ -181,8 +181,11 @@ if kind == 'book':
         print('calendar:', outcome['channel'])
         if outcome.get('ics') and (cfg / 'telegram-token').is_file() and (cfg / 'telegram-chat-id').is_file():
             import calendar_ics
+            caption = calendar_ics.caption(
+                {'date': date, 'time': time, 'course': course, 'description': course},
+                google_synced=(outcome.get('channel') == 'google'))
             body, ctype = calendar_ics.document_body(
-                (cfg / 'telegram-chat-id').read_text().strip(), 'palestra.ics', outcome['ics'], 'Palestra')
+                (cfg / 'telegram-chat-id').read_text().strip(), 'palestra.ics', outcome['ics'], caption)
             req = urllib.request.Request(
                 f"https://api.telegram.org/bot{(cfg / 'telegram-token').read_text().strip()}/sendDocument",
                 body, {'Content-Type': ctype})
@@ -204,12 +207,13 @@ Messaggi (stessi per entrambi i canali, corso/data/ora dall'impegno confermato):
 
 ## Orari di riferimento
 
-Foto ufficiale: `docs/reference/orari-palestra-2026-11.png` (tabelle in `docs/reference/orari-palestra.md`,
-dati in `lambda_function/timetable.py`, verificata il 2026-11-18). Sala attrezzi lun-ven 07:00-09:00,
+Fonte primaria: portale Sportrick (`GetActivitySchedule`, verificato il 2026-11-27). Foto storica:
+`docs/reference/orari-palestra-2026-11.png` (tabelle in `docs/reference/orari-palestra.md`,
+dati fallback in `lambda_function/timetable.py`). Sala attrezzi lun-ven 07:00-09:00,
 12:30-14:30, 18:15-20:15. Sala corsi, per orientarsi: lun 13:00 GAG e 18:30 Functional Training;
 mar 08:00 Functional Training, 13:00 Total Body, 18:30 Yoga; mer 13:00 Cross Training e 18:30 Total Body;
 gio 08:00 Cross Training, 13:00 Functional Training, 18:30 Pilates; ven 12:30 Cross Training,
-13:30 Functional Training, 18:30 Functional Training. Se la foto cambia, aggiornare `GYM_SLOTS`,
+13:30 Mobility, 18:30 Functional Training. Se gli orari cambiano, aggiornare `GYM_SLOTS`,
 `COURSES`, la tabella e la skill.
 
 La sala attrezzi nel client è l'attività `224715757956816031` (`timetable.GYM_ACTIVITY_ID`).
@@ -222,7 +226,7 @@ L'automazione non ha un endpoint Sportrick. Non inventare una richiesta HTTP per
 e non invocare la Lambda. I comandi stanno nel bot (webhook AWS). Ogni modifica chiede conferma
 nel bot: non premerla al posto dell'utente.
 
-- `/orari` mostra la griglia statica, senza chiamare il portale.
+- `/orari` mostra la griglia dal portale Sportrick (con cache e pulsante di aggiornamento).
 - `/prefs` mostra le preferenze. `/prefs MON 07:00,12:30` imposta il giorno della lezione, in ordine
   di priorità (prima le 07:00, poi le 12:30). Orari ammessi: gli slot da un'ora del portale `07:00`, `08:00`, `12:30`, `13:30`, `18:15`, `19:15` (accetta anche `7`, `12.30`; giorni anche in italiano, es. `lun`). `/disponibilita` mostra la griglia slot liberi/pieni dei prossimi giorni.
   `/prefs MON off` toglie quel giorno. Giorni ammessi: `MON`, `TUE`, `WED`, `THU`, `FRI`.

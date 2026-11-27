@@ -3,7 +3,7 @@ title: Manage the AWS environment with Terraform
 type: how-to
 status: canonical
 owner: gymbooking
-last-verified: 2026-11-20
+last-verified: 2026-11-27
 relevant-code:
   - infra/terraform/
   - infra/terraform/waitlist_watch.tf
@@ -25,8 +25,7 @@ sono stati rimossi. Ogni comando che modifica AWS richiede l'autorizzazione espl
   `ignore_changes`: il bot ha risposto 502 finche' non e' stato rimesso il pacchetto SAM originale da S3
   (bucket `aws-sam-cli-managed-default-samclisourcebucket-*`). Causa non determinata. Prima e dopo ogni apply
   confrontare `CodeSize` delle tre Lambda con `aws lambda get-function-configuration`.
-- Il guard e' pubblicato a mano (`update-function-code --publish`) e poi `plan`/`apply` sposta il target della
-  schedule; con `publish = false` Terraform non pubblica versioni.
+- Il guard e' pubblicato a mano (`update-function-code --publish`, oggi versione 5) e poi la schedule viene aggiornata sul nuovo ARN; con `publish = false` Terraform non pubblica versioni.
 - `SNS_TOPIC_ARN` del guard e' vuota in esercizio: `guard_sns_enabled = false` la riproduce.
 - Il permesso `lambda:InvokeFunction` della Function URL ha la condizione `lambda:InvokedViaFunctionUrl`
   (`invoked_via_function_url = true`).
@@ -41,7 +40,7 @@ email, schedule `gym-booking-mwf-0700` con il suo ruolo. **Non** gestisce i cinq
 
 ## Risorse nuove: controllo lista d'attesa
 
-`infra/terraform/waitlist_watch.tf` definisce risorse che non esistono nello stack SAM e quindi **non sono importate**: Lambda `gymbot-waitlist-watch`, ruolo e policy (DynamoDB Get/Put sulla tabella, SSM sui parametri del bot), ruolo dello scheduler che invoca solo questa funzione, log group e schedule `cron(0/30 6-22 * * ? *)` Europe/Rome con retry 0. Il primo `apply` le crea e carica il pacchetto corrente: costruirlo prima con `--with-deps` (`tf.sh` lo fa) e confrontare `CodeSize` delle Lambda prima e dopo, come nelle lezioni sopra. Stato iniziale della schedule: `waitlist_watch_enabled = true` (la funzione legge soltanto il portale); metterlo a `false` per crearla spenta. Un `plan` deve mostrare solo aggiunte.
+`infra/terraform/waitlist_watch.tf` definisce la Lambda `gymbot-waitlist-watch`, ruolo e policy (DynamoDB Get/Put sulla tabella, SSM sui parametri del bot), ruolo dello scheduler che invoca solo questa funzione, log group e schedule `cron(0/30 6-22 * * ? *)` Europe/Rome con retry 0 (`waitlist_watch_enabled = true`). Oltre a leggere gli impegni e notificare le promozioni, `waitlist_watch` cancella automaticamente l'eventuale ripiego sala attrezzi di priorita' inferiore in `/prefs` sullo stesso giorno e lo rimuove da Google Calendar. Un `plan` deve mostrare zero o solo aggiunte attese.
 
 ## Struttura
 
