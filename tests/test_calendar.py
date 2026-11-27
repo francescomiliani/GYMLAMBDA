@@ -60,8 +60,20 @@ class CalendarIcsTests(unittest.TestCase):
         self.assertIn('DTSTART:20261120T123000Z', text)
         self.assertIn('DTEND:20261120T140000Z', text)
         self.assertIn('SUMMARY:SALA\\, ATTREZZI', text)
+        self.assertIn('CATEGORIES:Palestra', text)
+        self.assertIn('X-APPLE-CALENDAR-COLOR:#0b8043', text)
+        self.assertIn('TRIGGER:-PT12H', text)
+        self.assertIn('TRIGGER:-PT1H', text)
         self.assertIn('\r\n', text)
         self.assertIsNone(calendar_ics.render([PAST, WAITLIST, SERVICE], NOW))
+
+    def test_caption_includes_course_date_time_and_sync_status(self):
+        item = {'course': 'SALA ATTREZZI', 'date': '2026-12-04', 'time': '08:00'}
+        cap_unsynced = calendar_ics.caption(item, google_synced=False)
+        cap_synced = calendar_ics.caption(item, google_synced=True)
+        self.assertIn('📅 SALA ATTREZZI · 04/12/2026 · 08:00', cap_unsynced)
+        self.assertIn('Importalo solo', cap_unsynced)
+        self.assertIn('File di backup', cap_synced)
 
     def test_uid_without_id_uses_date_and_time(self):
         self.assertEqual(calendar_ics.uid({'date': '2026-11-20', 'time': '07:00'}),
@@ -188,12 +200,12 @@ class GoogleCalendarTests(unittest.TestCase):
 
 
 class NotifyCalendarTests(unittest.TestCase):
-    def test_file_goes_out_before_the_text_and_a_document_error_keeps_the_booking(self):
+    def test_text_goes_out_before_the_file_and_a_document_error_keeps_the_booking(self):
         calls = []
 
         def post(url, json=None, data=None, files=None, timeout=None):
-            calls.append(url)
-            if 'sendDocument' in url and len(calls) == 1:
+            calls.append((url, data))
+            if 'sendDocument' in url:
                 raise app.requests.ConnectionError('secret-token')
             reply = unittest.mock.Mock()
             reply.json.return_value = {'ok': True}
@@ -206,8 +218,9 @@ class NotifyCalendarTests(unittest.TestCase):
             result = app.notify(dict(item), 'book')
         self.assertEqual(result['notifications'], {'telegram': 'accepted'})
         self.assertEqual(result['calendar'], 'ics')
-        self.assertIn('sendDocument', calls[0])
-        self.assertIn('sendMessage', calls[1])
+        self.assertIn('sendMessage', calls[0][0])
+        self.assertIn('sendDocument', calls[1][0])
+        self.assertIn('📅 SALA ATTREZZI · 02/01/2099 · 07:00', calls[1][1]['caption'])
         reply = unittest.mock.Mock()
         reply.json.return_value = {'ok': True}
         reply.raise_for_status.return_value = None
@@ -215,7 +228,7 @@ class NotifyCalendarTests(unittest.TestCase):
                 patch.object(app.requests, 'post', return_value=reply) as send:
             app.notify({'course': 'SALA', 'date': '20/11/2026', 'time': '13:30', 'booking_id': '42'}, 'cancel')
         text = send.call_args.kwargs['json']['text']
-        self.assertIn('cancellazione', text)
+        self.assertIn('cancellazione', text.lower())
         self.assertIn('Google Calendar', text)
 
 

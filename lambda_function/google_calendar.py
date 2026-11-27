@@ -72,11 +72,10 @@ def _body(item, now):
     if not span:
         raise CalendarError('not a class')
     start, end = span
-    summary = item.get('description') or item.get('course') or item.get('EventName') or 'Palestra'
     return {
         'iCalUID': calendar_ics.uid(item),
-        'summary': summary,
-        'location': 'Reply Wellness',
+        'summary': calendar_ics.summary(item),
+        'location': calendar_ics.LOCATION,
         'start': {'dateTime': start.isoformat(), 'timeZone': 'Europe/Rome'},
         'end': {'dateTime': end.isoformat(), 'timeZone': 'Europe/Rome'},
         'reminders': REMINDERS,

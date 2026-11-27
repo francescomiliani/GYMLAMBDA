@@ -5,6 +5,11 @@ from zoneinfo import ZoneInfo
 
 ROME = ZoneInfo('Europe/Rome')
 UTC = datetime.timezone.utc
+LOCATION = 'Reply Wellness'
+
+
+def summary(item):
+    return item.get('description') or item.get('course') or item.get('EventName') or 'Palestra'
 
 
 def minutes(item):
@@ -60,22 +65,42 @@ def vevent(item, now):
     if not span:
         return None
     start, end = span
-    summary = item.get('description') or item.get('course') or item.get('EventName') or 'Palestra'
     return '\r\n'.join([
         'BEGIN:VEVENT',
         f'UID:{uid(item)}',
         f'DTSTAMP:{_stamp(now)}',
         f'DTSTART:{_stamp(start)}',
         f'DTEND:{_stamp(end)}',
-        f'SUMMARY:{_escape(summary)}',
-        'LOCATION:Reply Wellness',
+        f'SUMMARY:{_escape(summary(item))}',
+        f'LOCATION:{LOCATION}',
+        'CATEGORIES:Palestra',
         'COLOR:green',
+        'BEGIN:VALARM',
+        'ACTION:DISPLAY',
+        'DESCRIPTION:Promemoria palestra',
+        'TRIGGER:-PT12H',
+        'END:VALARM',
+        'BEGIN:VALARM',
+        'ACTION:DISPLAY',
+        'DESCRIPTION:Promemoria palestra',
+        'TRIGGER:-PT1H',
+        'END:VALARM',
         'END:VEVENT',
     ])
 
 
-IMPORT_NOTE = ('Importa il file in Google Calendar. Un secondo import può creare un duplicato. '
-               'Una cancellazione sul portale non toglie un evento importato da file.')
+IMPORT_NOTE = ('\n⚠️ Importa il file in Google Calendar. Un secondo import può creare un duplicato; '
+               'una cancellazione sul portale non rimuove un evento importato da file.')
+
+
+def caption(item=None, *, google_synced=False):
+    title = summary(item) if isinstance(item, dict) else 'Palestra'
+    span = window(item) if isinstance(item, dict) else None
+    head = f'📅 {title} · {span[0]:%d/%m/%Y} · {span[0]:%H:%M}' if span else f'📅 {title}'
+    note = ('⚠️ File di backup (già aggiunto a Google Calendar: un secondo import può duplicare l\'evento).'
+            if google_synced else
+            '⚠️ Importalo solo se non è già su Google Calendar (un secondo import può duplicare l\'evento).')
+    return f'{head}\n{note}'
 
 
 def document_body(chat_id, filename, content, caption):
@@ -100,7 +125,8 @@ def render(items, now=None):
     events = [event for event in events if event]
     if not events:
         return None
-    body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//GymBooking//IT', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH']
+    body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//GymBooking//IT', 'CALSCALE:GREGORIAN',
+            'METHOD:PUBLISH', 'X-APPLE-CALENDAR-COLOR:#0b8043']
     body.extend(events)
     body.append('END:VCALENDAR')
     return '\r\n'.join(body) + '\r\n'
