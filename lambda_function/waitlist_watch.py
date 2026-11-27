@@ -1,9 +1,11 @@
 """Avvisa su Telegram quando una voce in lista d'attesa diventa una prenotazione.
 
-Solo letture sul portale (login e impegni): non muta mai nulla. Lo stato `waitlist_seen` è
-l'elenco delle voci in lista all'ultima lettura. Una voce che era in lista e ora compare tra gli
-impegni confermati è stata promossa: si manda il messaggio, si scrive l'evento su Google Calendar
-(verde) e si invia il file .ics. Le voci create dal sito web entrano da sole nell'elenco.
+Legge gli impegni sul portale (e, se una promozione sala attrezzi libera uno slot preferito
+in `/prefs`, cancella automaticamente l'eventuale ripiego di priorità inferiore lo stesso
+giorno senza mai ritentare). Lo stato `waitlist_seen` è l'elenco delle voci in lista
+all'ultima lettura. Una voce che era in lista e ora compare tra gli impegni confermati è
+stata promossa: si manda il messaggio, si scrive l'evento su Google Calendar (verde) e si
+invia il file .ics. Le voci create dal sito web entrano da sole nell'elenco.
 """
 import datetime
 import os
@@ -12,13 +14,15 @@ from zoneinfo import ZoneInfo
 import requests
 
 if __package__:
-    from . import google_calendar, telegram_bot
+    from . import calendar_ics, google_calendar, telegram_bot, timetable
     from .bot_store import BotStore
     from .sportrick import SportrickClient
     from .ssm_config import get_secret
 else:
+    import calendar_ics
     import google_calendar
     import telegram_bot
+    import timetable
     from bot_store import BotStore
     from sportrick import SportrickClient
     from ssm_config import get_secret
@@ -75,6 +79,35 @@ def evaluate(previous, bookings, today):
     return promoted, offers, seen
 
 
+def _is_gym(item):
+    return (item.get('activityId') == timetable.GYM_ACTIVITY_ID
+            or (item.get('description') or '').strip().upper() == 'SALA ATTREZZI')
+
+
+def _fallback_targets(promoted_item, others, prefs):
+    """Return cancellable lower-priority gym fallback bookings for the same day."""
+    if not isinstance(prefs, dict) or not _is_gym(promoted_item):
+        return []
+    day = _day(promoted_item)
+    if not day:
+        return []
+    times = timetable.resolve_times(prefs, day.isoformat())
+    promoted_time = promoted_item.get('TimeStart')
+    if promoted_time not in times:
+        return []
+    promoted_rank = times.index(promoted_time)
+    targets = []
+    for other in others:
+        other_id = other.get('id')
+        other_time = other.get('TimeStart')
+        if (_is_gym(other) and other_time in times and times.index(other_time) > promoted_rank
+                and other.get('canDelete') is True and other.get('isService') is not True
+                and other.get('isOnWaitlist') is not True
+                and isinstance(other_id, str) and other_id.isascii() and other_id.isdigit()):
+            targets.append(other)
+    return targets
+
+
 def _cancel_buttons(items, chat_id, now):
     sid = telegram_bot._screen_id(chat_id, int(now.timestamp()))
     buttons = []
@@ -85,19 +118,37 @@ def _cancel_buttons(items, chat_id, now):
     return telegram_bot._rows(buttons)
 
 
-def _promotion_message(item, others, chat_id, now):
-    text = f"🎉 Sei passato da lista d'attesa a partecipante: {telegram_bot._booking_summary(item)}."
+def _format_card(head, item):
+    course = item.get('description') or item.get('course') or 'SALA ATTREZZI'
+    date = item.get('DateStart') or item.get('date') or ''
+    clock = item.get('TimeStart') or item.get('time') or ''
+    return f'{head}\n🏋️ {course}\n📅 {date} · ⏰ {clock}'
+
+
+def _promotion_message(item, others, chat_id, now, cancelled=()):
+    lines = [_format_card("🎉 Sei passato da lista d'attesa a partecipante!", item)]
+    for entry in cancelled:
+        target = entry['item']
+        t_clock = target.get('TimeStart') or target.get('id')
+        if entry['status'] == 'confirmed':
+            cal_note = (' (rimosso anche da Google Calendar)' if entry.get('calendar') == 'deleted'
+                        else ' (⚠️ evento Google Calendar da verificare)' if entry.get('calendar') == 'failed' else '')
+            lines.append(f'🗑️ Ripiego delle {t_clock} cancellato automaticamente{cal_note}.')
+        elif entry['status'] == 'rejected':
+            lines.append(f'🚫 Cancellazione automatica del ripiego delle {t_clock} rifiutata dal portale.')
+        else:
+            lines.append(f'⚠️ Cancellazione automatica del ripiego delle {t_clock} con esito incerto: verifica gli impegni.')
     keyboard = None
     if others:
-        text += ('\n⚠️ Hai un altro impegno lo stesso giorno: '
-                 + ', '.join(telegram_bot._booking_summary(other) for other in others)
-                 + ". Se non puoi frequentare entrambe, cancellane una: il posto serve ai colleghi in lista.")
+        lines.append('⚠️ Hai un altro impegno lo stesso giorno: '
+                     + ', '.join(telegram_bot._booking_summary(other) for other in others)
+                     + '. Se non puoi frequentare entrambe, cancellane una: il posto serve ai colleghi in lista.')
         keyboard = _cancel_buttons([item, *others], chat_id, now) or None
-    return text, keyboard
+    return '\n'.join(lines), keyboard
 
 
 def _offer_message(item, chat_id, now):
-    text = f"📣 Si è liberato un posto: {telegram_bot._booking_summary(item)}. Confermi dalla lista?"
+    text = _format_card('📣 Si è liberato un posto!', item) + '\nConfermi dalla lista?'
     booking_id = item.get('id')
     sid = telegram_bot._screen_id(chat_id, int(now.timestamp()))
     button = telegram_bot._button('✅ Conferma da lista', f'bm:{booking_id}:{sid}')
@@ -123,26 +174,53 @@ def lambda_handler(event, context):
     saved = store.get_state(STATE_KEY)
     previous = saved.get('items') if isinstance(saved, dict) and isinstance(saved.get('items'), list) else None
     try:
+        prefs = store.get_state('prefs')
+    except Exception:
+        prefs = None
+    now = datetime.datetime.now(LOCAL_TZ)
+    try:
         with requests.Session() as session:
             client = SportrickClient(session)
             client.login(username, password)
             bookings = client.bookings()
+            promoted, offers, seen = evaluate(previous, bookings, now.date())
+            promotions = []
+            for item, others in promoted:
+                targets = _fallback_targets(item, others, prefs)
+                target_ids = {t.get('id') for t in targets}
+                remaining = [other for other in others if other.get('id') not in target_ids]
+                cancelled = []
+                for target in targets:
+                    try:
+                        outcome = client.cancel(target['id'])
+                    except (requests.RequestException, RuntimeError, ValueError):
+                        outcome = {'status': 'uncertain'}
+                    status = outcome.get('status') if isinstance(outcome, dict) else 'uncertain'
+                    cal_status = None
+                    if status == 'confirmed':
+                        try:
+                            cal_status = google_calendar.remove(target['id'], store)
+                        except Exception:
+                            cal_status = 'failed'
+                    else:
+                        remaining.append(target)
+                    cancelled.append({'item': target, 'status': status, 'calendar': cal_status})
+                promotions.append((item, remaining, cancelled))
     except (requests.RequestException, RuntimeError, ValueError) as exc:
         print('Sportrick request failed:', type(exc).__name__)  # solo il tipo, mai il messaggio
         raise RuntimeError('Sportrick request failed') from None
-    now = datetime.datetime.now(LOCAL_TZ)
-    promoted, offers, seen = evaluate(previous, bookings, now.date())
     # Prima l'avviso, poi lo stato: se l'invio fallisce la voce resta in lista e si riprova
     # alla prossima lettura (al peggio un doppione, mai un avviso perso).
-    for item, others in promoted:
-        text, keyboard = _promotion_message(item, others, chat_id, now)
+    for item, remaining, cancelled in promotions:
+        text, keyboard = _promotion_message(item, remaining, chat_id, now, cancelled)
         telegram_bot._send(token, chat_id, text, keyboard)
         _after_promotion(item, store, token, chat_id)
     for item in offers:
         text, keyboard = _offer_message(item, chat_id, now)
         telegram_bot._send(token, chat_id, text, keyboard)
     store.put_state(STATE_KEY, {'items': seen})
-    return {'status': 'ok', 'promoted': len(promoted), 'offered': len(offers), 'waiting': len(seen)}
+    return {'status': 'ok', 'promoted': len(promotions), 'offered': len(offers), 'waiting': len(seen),
+            'auto_cancelled': sum(1 for _, _, c in promotions for entry in c if entry['status'] == 'confirmed')}
 
 
 def _after_promotion(item, store, token, chat_id):
@@ -150,7 +228,8 @@ def _after_promotion(item, store, token, chat_id):
     try:
         outcome = google_calendar.publish(item, store)
         if outcome.get('ics'):
-            telegram_bot._send_document(token, chat_id, 'palestra.ics', outcome['ics'],
-                                        "Palestra. Un secondo import può duplicare l'evento.")
+            telegram_bot._send_document(
+                token, chat_id, 'palestra.ics', outcome['ics'],
+                calendar_ics.caption(item, google_synced=(outcome.get('channel') == 'google')))
     except Exception:
         pass

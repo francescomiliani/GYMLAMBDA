@@ -109,7 +109,7 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(result['promoted'], 1)
         text, keyboard = sent[0]
         self.assertIn("Sei passato da lista d'attesa a partecipante", text)
-        self.assertIn('07:00', text)
+        self.assertIn('📅 20/11/2026 · ⏰ 07:00', text)
         self.assertIn('altro impegno lo stesso giorno', text)
         data = [button['callback_data'] for row in keyboard for button in row]
         self.assertEqual(len(data), 2)
@@ -117,6 +117,65 @@ class HandlerTests(unittest.TestCase):
         publish.assert_called_once()
         document.assert_called_once()
         self.assertEqual(memory.value, {'items': []})
+
+    def test_promotion_auto_cancels_lower_priority_fallback_from_prefs(self):
+        state = {
+            'waitlist_seen': {'items': [waitlist_watch._slim(waiting('08:00'))]},
+            'prefs': {'FRI': [{'activity': 'gym', 'time': '08:00'}, {'activity': 'gym', 'time': '07:00'}]},
+        }
+        class MultiStore:
+            def __init__(self, data):
+                self.data = dict(data)
+            def get_state(self, key):
+                return self.data.get(key)
+            def put_state(self, key, value, purge_at=None):
+                self.data[key] = value
+        store = MultiStore(state)
+        sent = []
+        cancelled = []
+        class Client:
+            def __init__(self, session):
+                pass
+            def login(self, u, p):
+                pass
+            def bookings(self):
+                return [confirmed('08:00', '600', activityId='224715757956816031'),
+                        confirmed('07:00', '502', activityId='224715757956816031')]
+            def cancel(self, bid):
+                cancelled.append(bid)
+                return {'status': 'confirmed'}
+        secrets = {'SPORTRICK_USERNAME': 'u', 'SPORTRICK_PASSWORD': 'p', 'TELEGRAM_BOT_TOKEN': 'tok'}
+        with patch.dict(os.environ, self.ENV), patch.object(waitlist_watch, '_store', return_value=store), \
+                patch.object(waitlist_watch, 'SportrickClient', Client), \
+                patch.object(waitlist_watch, 'get_secret', side_effect=secrets.get), \
+                patch.object(waitlist_watch.telegram_bot, '_send', side_effect=lambda t, c, text, kb=None: sent.append((text, kb))), \
+                patch.object(waitlist_watch.telegram_bot, '_send_document'), \
+                patch.object(waitlist_watch.google_calendar, 'publish', return_value={'channel': 'google', 'ics': 'ICS'}), \
+                patch.object(waitlist_watch.google_calendar, 'remove', return_value='deleted') as cal_rm:
+            result = waitlist_watch.lambda_handler({}, None)
+        self.assertEqual(cancelled, ['502'])
+        cal_rm.assert_called_once_with('502', store)
+        self.assertEqual(result['auto_cancelled'], 1)
+        self.assertIn('Ripiego delle 07:00 cancellato automaticamente', sent[0][0])
+        self.assertIn('rimosso anche da Google Calendar', sent[0][0])
+        self.assertIsNone(sent[0][1])
+
+    def test_promotion_keeps_manual_buttons_for_higher_priority_or_courses_or_uncertain_cancel(self):
+        prefs = {'FRI': [{'activity': 'gym', 'time': '08:00'}, {'activity': 'gym', 'time': '07:00'}]}
+        # 07:00 promoted while 08:00 is booked -> 08:00 is higher priority, must NOT auto-cancel
+        targets = waitlist_watch._fallback_targets(
+            confirmed('07:00', '600', activityId='224715757956816031'),
+            [confirmed('08:00', '502', activityId='224715757956816031')],
+            prefs,
+        )
+        self.assertEqual(targets, [])
+        # Course on the same day must NOT auto-cancel
+        targets = waitlist_watch._fallback_targets(
+            confirmed('08:00', '600', activityId='224715757956816031'),
+            [confirmed('13:30', '700', description='MOBILITY', activityId='261664205858102637')],
+            prefs,
+        )
+        self.assertEqual(targets, [])
 
     def test_promotion_without_double_booking_has_no_buttons(self):
         state = {'items': [waitlist_watch._slim(waiting())]}
