@@ -1,3 +1,4 @@
+import datetime
 import os
 import unittest
 from unittest.mock import Mock, patch
@@ -21,6 +22,36 @@ class TelegramWorkerTests(unittest.TestCase):
                 factory.assert_called_once_with(session.return_value.__enter__.return_value)
                 client.login.assert_called_once_with('user', 'secret')
                 getattr(client, action).assert_called_once_with(*args)
+
+    def test_week_timetable_fetches_gym_and_courses_from_portal(self):
+        client = Mock()
+        client.activities.return_value = [
+            {'id': '224715757956816031', 'name': 'SALA ATTREZZI', 'description': '', 'flags': 'Classes'},
+            {'id': '261664205858102637', 'name': 'MOBILITY', 'description': 'Venerdì', 'flags': 'Classes'},
+            {'id': '260634532724900628', 'name': 'VISITA MEDICA', 'description': '', 'flags': 'Classes, Services'},
+        ]
+        def schedule(aid, date_iso):
+            if aid == '224715757956816031':
+                return [{'TimeStart': '08:00', 'TimeDuration': '60 min', 'Type': 'class'}]
+            return [{'TimeStart': '13:30', 'TimeDuration': '60 min', 'Type': 'class', 'EventName': 'MOBILITY'}]
+        client.schedule.side_effect = schedule
+        data = telegram_worker.week_timetable(client, datetime.date(2026, 11, 27))
+        self.assertEqual(data['gym_slots'], [['08:00', '09:00']])
+        self.assertEqual(data['courses']['FRI'], [['13:30', '14:30', 'Mobility']])
+        self.assertEqual(client.schedule.call_count, 2)
+
+    def test_outcome_text_and_calendar_after_job(self):
+        text = telegram_worker.outcome_text({'status': 'confirmed', 'course': 'SALA ATTREZZI', 'date': '2026-12-04', 'time': '08:00'})
+        self.assertIn('✅ Esito operazione: confermato', text)
+        self.assertIn('🏋️ SALA ATTREZZI', text)
+        self.assertIn('📅 2026-12-04 · ⏰ 08:00', text)
+        with patch('lambda_function.google_calendar.publish', return_value={'channel': 'google', 'ics': 'BEGIN:VCALENDAR'}), \
+                patch('lambda_function.telegram_bot._send_document') as doc:
+            note = telegram_worker._calendar_after_job(
+                {'status': 'confirmed', 'course': 'SALA ATTREZZI', 'date': '2026-12-04', 'time': '08:00'}, None, 't', 'c')
+        self.assertIn('Aggiunto a Google Calendar (verde)', note)
+        doc.assert_called_once()
+        self.assertIn('📅 SALA ATTREZZI · 04/12/2026 · 08:00', doc.call_args.args[4])
 
     def test_invalid_input_never_opens_session(self):
         events = (None, {}, {'action': []}, {'action': 'book'}, {'action': 'cancel'},

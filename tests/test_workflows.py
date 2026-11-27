@@ -69,7 +69,7 @@ class LambdaWorkflowTests(unittest.TestCase):
         self.assertEqual(result['notifications'], {'sns': 'accepted', 'telegram': 'accepted'})
         sent = self.sns.client.return_value.publish.call_args.kwargs
         self.assertIn('PILATES', sent['Message'])
-        self.assertIn('2026-11-19 18:30', sent['Message'])
+        self.assertIn('📅 2026-11-19 · ⏰ 18:30', sent['Message'])
         telegram = app.requests.post.call_args.kwargs['json']['text']
         self.assertIn('PILATES', telegram)
         self.assertIn('18:30', telegram)
@@ -85,8 +85,8 @@ class LambdaWorkflowTests(unittest.TestCase):
         self.assertEqual(self.session.post.call_args.kwargs['data'], {'id': BOOKING_ID})
         sent = self.sns.client.return_value.publish.call_args.kwargs
         self.assertIn('PILATES', sent['Message'])
-        self.assertIn('19/11/2026 18:30', sent['Message'])
-        self.assertIn('cancellazione', app.requests.post.call_args.kwargs['json']['text'])
+        self.assertIn('📅 19/11/2026 · ⏰ 18:30', sent['Message'])
+        self.assertIn('cancellazione', app.requests.post.call_args.kwargs['json']['text'].lower())
 
     def test_timeout_after_booking_is_uncertain_and_never_retried_or_notified(self):
         self.booking_responses(requests.Timeout('request may have reached server'))

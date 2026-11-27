@@ -222,7 +222,7 @@ class TelegramBotTests(unittest.TestCase):
         cases = [
             ('bookings', {'id': '123', 'description': 'Yoga', 'isOnWaitlist': False, 'canDelete': True}, ['ID impegno: 123', '🏋️ Yoga', '🗑️ Cancellabile']),
             ('activities', {'id': '456', 'name': 'Pilates'}, ['ID attività: 456', '🏋️ Pilates']),
-            ('schedule', {'AppointmentId': '789', 'TimeStart': '18:00', 'Notes': 'Prenota'}, ['ID appuntamento: 789', 'Ora: 18:00', 'Note: Prenota']),
+            ('schedule', {'AppointmentId': '789', 'TimeStart': '18:00', 'Notes': 'Prenota'}, ['🔖 ID appuntamento: 789', '⏰ 18:00', '⚪ Prenota']),
         ]
         for action, item, expected in cases:
             with self.subTest(action=action):
@@ -339,8 +339,27 @@ class TelegramBotTests(unittest.TestCase):
         self.assertEqual(self.invoke(), 200)
         text = self.last()['text']
         self.assertIn('Sala attrezzi', text)
-        self.assertIn('GAG', text)
+        self.assertIn('Mobility', text)
+        self.assertEqual(self.last()['reply_markup']['inline_keyboard'][0][0]['callback_data'], 'orari:refresh')
         self.assertEqual(self.post.call_count, 1)
+
+    def test_orari_uses_fresh_cache_and_dispatches_refresh(self):
+        cached = {'gym_slots': [['07:00', '08:00']],
+                  'courses': {'FRI': [['13:30', '14:30', 'Mobility']]},
+                  'updated_at': '27/11/2026 12:00', 'fetched_ts': 1_000_000}
+        with patch.object(telegram_bot, '_store') as factory, patch.object(telegram_bot.time, 'time', return_value=1_000_100):
+            factory.return_value.get_state.return_value = cached
+            self.message['text'] = '/orari'
+            self.assertEqual(self.invoke(), 200)
+            self.assertIn('Aggiornato dal portale il 27/11/2026 12:00', self.last()['text'])
+            self.assertIn('13:30 Mobility', self.last()['text'])
+        with patch.dict(os.environ, {'BOT_ASYNC_READS': '1', 'BOT_WORKER_FUNCTION': 'worker'}), \
+                patch('boto3.client') as client:
+            client.return_value.invoke.return_value = {'StatusCode': 202}
+            self.assertEqual(self.callback('orari:refresh'), 200)
+            payload = json.loads(client.return_value.invoke.call_args.kwargs['Payload'])
+            self.assertEqual(payload['read'], {'action': 'timetable', 'date': '2026-11-12'})
+            self.assertEqual(payload['ui'], {'kind': 'timetable', 'date': '2026-11-12'})
 
     def test_prefs_show_and_set_with_confirmation(self):
         prefs = {'MON': [{'activity': 'gym', 'time': '07:00'}]}
@@ -461,7 +480,8 @@ class TelegramBotTests(unittest.TestCase):
             self.message['text'] = '/status'
             self.assertEqual(self.invoke(), 200)
         text = self.post.call_args_list[-1].kwargs['json']['text']
-        for expected in ('ENABLED, ogni lunedì, mercoledì, venerdì alle 07:00, prossima esecuzione', 'Lunedì: 🌅 07:00 → 🍽️ 12:30', '16/11 07:00 completed',
+        for expected in ('🟢 attiva, ogni lunedì, mercoledì, venerdì alle 07:00, prossima esecuzione', 'Lunedì: 🌅 07:00 → 🍽️ 12:30',
+                         '16/11 07:00 ✅ completata', '⏳ Lista d’attesa automatica: 🟢 attiva',
                          '4 update in coda', '400 Bad Request'):
             self.assertIn(expected, text)
 

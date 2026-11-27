@@ -147,7 +147,7 @@ class LocalBotTests(unittest.TestCase):
         result = {'date': '2026-11-16', 'time': '12:30', 'message': 'Prenotazione confermata con successo.'}
         book, send = self.scheduled_run(result)
         self.assertEqual(book.call_args.args[1:], ('2026-11-16', ['07:00', '12:30']))
-        self.assertIn('ore 12:30', send.call_args.args[2])
+        self.assertIn('⏰ 12:30', send.call_args.args[2])
         self.assertEqual(self.store.get_state('last_run')['status'], 'confirmed')
 
     def test_scheduled_run_skips_marked_date_and_days_without_preference(self):
@@ -187,7 +187,7 @@ class LocalBotTests(unittest.TestCase):
              patch('lambda_function.telegram_bot._send') as send:
             self.bot.run_scheduled(datetime(2026, 11, 9, 8, 30, tzinfo=rome))
         self.assertEqual(book.call_args.args[1:], ('2026-11-16', ['12:30', '07:00']))
-        self.assertIn('ore 12:30', send.call_args.args[2])
+        self.assertIn('⏰ 12:30', send.call_args.args[2])
 
     def test_skip_command_blocks_the_scheduled_run(self):
         from datetime import datetime

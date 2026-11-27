@@ -171,7 +171,9 @@ class BookingTests(unittest.TestCase):
             app.lambda_handler({'date': '2026-11-17', 'time': '07:00'}, None)
         published = fake_boto3.client.return_value.publish.call_args.kwargs
         self.assertEqual(published['TopicArn'], 'arn:aws:sns:eu-north-1:1:topic')
-        self.assertIn('2026-11-17 07:00', published['Message'])
+        self.assertTrue(published['Subject'].isascii())
+        self.assertIn('🎉 Prenotazione confermata!', published['Message'])
+        self.assertIn('📅 2026-11-17 · ⏰ 07:00', published['Message'])
 
     def test_notification_failure_does_not_lose_the_booking(self):
         login, activity, booking = (MagicMock() for _ in range(3))
@@ -332,10 +334,35 @@ class WaitlistBookingTests(unittest.TestCase):
                     app.notify({'status': 'waitlisted', 'date': '2026-11-20', 'time': '07:00',
                                 'waitlist': {'time': '07:00', 'status': 'confirmed'}})
                     sent['only'] = post.call_args.kwargs['json']['text']
-        self.assertIn("lista d'attesa per le 07:00", sent['both'])
-        self.assertIn("2026-11-20 08:00", sent['both'])
+        self.assertIn("in lista d'attesa per le 07:00", sent['both'].lower())
+        self.assertIn("📅 2026-11-20 · ⏰ 08:00", sent['both'])
         self.assertIn("in lista d'attesa", sent['only'])
-        self.assertNotIn('prenotazione confermata', sent['only'])
+        self.assertNotIn('prenotazione confermata', sent['only'].lower())
+
+    def test_book_populates_course_and_booking_id_from_appointments(self):
+        booked = self.reply({'message': 'Prenotazione confermata con successo.'})
+        slots = [{'TimeStart': '08:00', 'AppointmentId': '11', 'EventName': 'SALA ATTREZZI',
+                  'TimeDuration': '60 min', 'Notes': 'Prenota'}]
+        login, activity = MagicMock(), MagicMock()
+        from test_app import session_with_login, successful_login
+        successful_login(login)
+        activity.json.return_value = {'data': slots}
+        session = session_with_login()
+        session.post.side_effect = [login, activity, booked]
+        appointments = MagicMock()
+        appointments.url = 'https://ecomm.sportrick.com/replywellnessTO/Booking/GetCustomerAppointments'
+        appointments.json.return_value = {'status': 'OK', 'data': [
+            {'id': 987654321, 'DateStart': '20/11/2026', 'TimeStart': '08:00',
+             'description': 'SALA ATTREZZI', 'isOnWaitlist': False, 'isService': False},
+        ]}
+        session.get.side_effect = [session.get.return_value, appointments]
+        with patch.object(app.requests, 'Session') as factory, contextlib.redirect_stdout(io.StringIO()):
+            factory.return_value.__enter__.return_value = session
+            result = app.book({'UserName': 'u', 'Password': 'p'}, '2026-11-20', ['08:00'])
+        self.assertEqual(result['course'], 'SALA ATTREZZI')
+        self.assertEqual(result['duration'], '60 min')
+        self.assertEqual(result['id'], '987654321')
+        self.assertEqual(result['booking_id'], '987654321')
 
 
 if __name__ == '__main__':

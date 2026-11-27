@@ -197,7 +197,7 @@ class LocalBot:
             self.store.put(key, {'status': status, 'date': date})
         self.store.put_state('last_run', {'at': now.strftime('%d/%m %H:%M'), 'date': date, 'status': status})
         try:
-            text = {'confirmed': f'✅ Prenotazione programmata confermata: {date} ore {booked}.',
+            text = {'confirmed': f'🎉 Prenotazione programmata confermata!\n📅 {date} · ⏰ {booked}',
                     'skipped': f'⏭️ Prenotazione programmata saltata per {date} (data saltata o nessuna preferenza per quel giorno).',
                     }.get(status, '⚠️ Esito prenotazione programmata incerto: verifica gli impegni.')
             telegram_bot._send(self.token, self.chat, text)
@@ -210,14 +210,16 @@ class LocalBot:
         try:
             from pathlib import Path
             if __package__:
-                from . import google_calendar
+                from . import calendar_ics, google_calendar
             else:
+                import calendar_ics
                 import google_calendar
             outcome = google_calendar.publish(
                 result, self.store, path=Path.home() / '.config' / 'gymbooking' / 'google-calendar.json')
             if outcome.get('ics'):
-                telegram_bot._send_document(self.token, self.chat, 'palestra.ics', outcome['ics'],
-                                            'Palestra. Un secondo import può duplicare l\'evento.')
+                telegram_bot._send_document(
+                    self.token, self.chat, 'palestra.ics', outcome['ics'],
+                    calendar_ics.caption(result, google_synced=(outcome.get('channel') == 'google')))
         except Exception:
             LOG.warning('Calendario non aggiornato; la prenotazione resta confermata')
 

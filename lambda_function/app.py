@@ -101,34 +101,57 @@ def _calendar_side(result, action):
         if action == 'cancel':
             outcome = google_calendar.remove(result.get('booking_id') or result.get('id'), _calendar_store())
             if outcome == 'failed':
-                return " L'evento potrebbe essere ancora su Google Calendar.", None
+                return "\n⚠️ L'evento potrebbe essere ancora su Google Calendar.", None
             return '', None
         if action != 'book':
             return '', None
         written = google_calendar.publish(result, _calendar_store())
-        result['calendar'] = written.get('channel')
+        channel = written.get('channel')
+        result['calendar'] = channel
+        if channel == 'google':
+            return '\n📆 Aggiunto a Google Calendar (verde).', written.get('ics')
+        if channel == 'ics':
+            return '\n⚠️ Google Calendar non aggiornato: usa il file .ics allegato.', written.get('ics')
         return '', written.get('ics')
     except Exception:
         return '', None
+
+
+def _ics_caption(result):
+    try:
+        if __package__:
+            from . import calendar_ics
+        else:
+            import calendar_ics
+        return calendar_ics.caption(result, google_synced=(result.get('calendar') == 'google'))
+    except Exception:
+        course = result.get('course') or result.get('description') or 'Palestra'
+        return f"📅 {course} · {result.get('date', '')} · {result.get('time', '')}\n⚠️ Importalo solo se non è già su Google Calendar."
 
 
 # La notifica non deve mai far fallire una prenotazione già confermata.
 def notify(result, action='book'):
     label = 'cancellazione confermata' if action == 'cancel' else 'prenotazione confermata'
     waitlisted = action == 'book' and result.get('status') == 'waitlisted'
+    course = result.get('course') or result.get('description') or 'SALA ATTREZZI'
+    date, clock = result['date'], result['time']
     if waitlisted:
         # Solo lista d'attesa: nessun impegno, quindi niente evento in calendario.
         label = "in lista d'attesa"
         suffix, ics = '', None
+        head = "⏳ Sei in lista d'attesa!"
+        tail = '\nDita incrociate 🤞🍀'
     else:
         suffix, ics = _calendar_side(result, action)
-    message = f"{result['date']} {result['time']} - {result.get('course') or 'SALA ATTREZZI'} - {label}" + suffix
+        head = '🗑️ Cancellazione confermata' if action == 'cancel' else '🎉 Prenotazione confermata!'
+        tail = ''
+    message = f'{head}\n🏋️ {course}\n📅 {date} · ⏰ {clock}{tail}{suffix}'
     wait = result.get('waitlist')
     if action == 'book' and not waitlisted and isinstance(wait, dict):
         message += {
-            'confirmed': f" Sono anche in lista d'attesa per le {wait.get('time')}: ti avviso se si libera un posto.",
-            'rejected': f" Lista d'attesa per le {wait.get('time')} non riuscita.",
-        }.get(wait.get('status'), f" Lista d'attesa per le {wait.get('time')} con esito incerto: verifica gli impegni.")
+            'confirmed': f"\n⏳ In lista d'attesa per le {wait.get('time')}: ti avviso se si libera un posto.",
+            'rejected': f"\n🚫 Lista d'attesa per le {wait.get('time')} non riuscita.",
+        }.get(wait.get('status'), f"\n⚠️ Lista d'attesa per le {wait.get('time')} con esito incerto: verifica gli impegni.")
     notifications = {}
     topic = os.environ.get('SNS_TOPIC_ARN')
     if topic:
@@ -154,18 +177,18 @@ def notify(result, action='book'):
         notifications['telegram'] = 'failed'
         if token and chat_id:
             try:
-                if ics:
-                    try:
-                        requests.post(
-                            f'https://api.telegram.org/bot{token}/sendDocument',
-                            data={'chat_id': chat_id, 'caption': 'Palestra. Un secondo import può duplicare l\'evento.'},
-                            files={'document': ('palestra.ics', ics.encode(), 'text/calendar')}, timeout=15)
-                    except Exception:
-                        pass
                 response = requests.post(f'https://api.telegram.org/bot{token}/sendMessage', json={'chat_id': chat_id, 'text': message}, timeout=15)
                 response.raise_for_status()
                 if response.json().get('ok') is True:
                     notifications['telegram'] = 'accepted'
+                if ics:
+                    try:
+                        requests.post(
+                            f'https://api.telegram.org/bot{token}/sendDocument',
+                            data={'chat_id': chat_id, 'caption': _ics_caption(result)},
+                            files={'document': ('palestra.ics', ics.encode(), 'text/calendar')}, timeout=15)
+                    except Exception:
+                        pass
             except (requests.RequestException, ValueError, TypeError, AttributeError):
                 pass
     result['notifications'] = notifications
@@ -260,18 +283,36 @@ def book(body_login, research_date, times, waitlist=False):
             message = response_booking.json().get('message')
             if message == 'Prenotazione confermata con successo.':
                 print(f'{research_date} {start_time}: {message}')
-                booked = {'date': research_date, 'time': start_time, 'message': message}
+                booked = {
+                    'date': research_date,
+                    'time': start_time,
+                    'message': message,
+                    'course': entry.get('EventName') or 'SALA ATTREZZI',
+                    'duration': entry.get('TimeDuration') or '60 min',
+                    'appointment_id': str(entry['AppointmentId']),
+                }
             else:
                 # Il messaggio del portale non è un segreto: serve a distinguere
                 # "già prenotato" da "posti esauriti" senza indovinare.
                 booking_error = f'Booking was not confirmed: {message}'
         joined = _join_waitlist(session, wait_entry) if wait_entry is not None else None
         if booked:
+            try:
+                target_date = datetime.date.fromisoformat(research_date).strftime('%d/%m/%Y')
+                for item in SportrickClient(session).bookings():
+                    if (item.get('isService') is not True and item.get('isOnWaitlist') is not True
+                            and item.get('DateStart') == target_date and item.get('TimeStart') == booked['time']
+                            and item.get('id')):
+                        booked['id'] = booked['booking_id'] = item['id']
+                        break
+            except Exception:
+                pass
             if joined:
                 booked['waitlist'] = joined
             return booked
         if joined and joined['status'] == 'confirmed':
-            return {'status': 'waitlisted', 'date': research_date, 'time': joined['time'], 'waitlist': joined,
+            return {'status': 'waitlisted', 'date': research_date, 'time': joined['time'],
+                    'course': wait_entry.get('EventName') or 'SALA ATTREZZI', 'waitlist': joined,
                     'message': booking_error or f'Nessun posto libero: {", ".join(rejected)}'}
         if booking_error:
             raise RuntimeError(booking_error)

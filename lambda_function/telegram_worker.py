@@ -1,6 +1,9 @@
 import datetime
 import json
 import os
+import re
+import time
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -17,7 +20,81 @@ else:
 def outcome_text(result):
     status = result.get('status') if isinstance(result, dict) else None
     emoji, label = {'confirmed': ('✅', 'confermato'), 'rejected': ('🚫', 'rifiutato')}.get(status, ('⚠️', 'incerto'))
-    return f'{emoji} Esito operazione: {label}'
+    lines = [f'{emoji} Esito operazione: {label}']
+    if isinstance(result, dict):
+        course = result.get('course') or result.get('description')
+        date = result.get('date') or result.get('DateStart')
+        clock = result.get('time') or result.get('TimeStart')
+        if course:
+            lines.append(f'🏋️ {course}')
+        if date or clock:
+            lines.append('📅 ' + ' · ⏰ '.join(part for part in (date, clock) if part))
+    return '\n'.join(lines)
+
+
+def _end_time(start_clock, duration):
+    match = re.match(r'(\d+)', str(duration or ''))
+    mins = int(match.group(1)) if match else 60
+    try:
+        hour, minute = start_clock.split(':', 1)
+        base = datetime.datetime(2000, 1, 1, int(hour), int(minute))
+    except ValueError:
+        return ''
+    return (base + datetime.timedelta(minutes=mins)).strftime('%H:%M')
+
+
+def week_timetable(client, start):
+    """Fetch live gym and course weekly timetable from Sportrick (next 7 days covering Mon-Fri)."""
+    activities = client.activities()
+    weekdays = {}
+    for offset in range(7):
+        day = start + datetime.timedelta(days=offset)
+        if day.weekday() < 5:
+            weekdays.setdefault(timetable.DAYS[day.weekday()], day.isoformat())
+    gym_slots = []
+    courses = {day: [] for day in timetable.DAY_NAMES}
+    seen_courses = {day: set() for day in timetable.DAY_NAMES}
+    for act in activities:
+        aid = act.get('id')
+        flags = act.get('flags') or ''
+        if not aid or 'Classes' not in flags:
+            continue
+        if aid == timetable.GYM_ACTIVITY_ID:
+            sample_date = next((weekdays[d] for d in timetable.DAY_NAMES if d in weekdays), None)
+            if sample_date:
+                slots = client.schedule(aid, sample_date)
+                by_start = {s.get('TimeStart'): s for s in slots
+                            if isinstance(s, dict) and s.get('Type') == 'class' and s.get('TimeStart')}
+                gym_slots = [[clock, _end_time(clock, by_start[clock].get('TimeDuration'))]
+                             for clock in sorted(by_start)]
+            continue
+        target_days = timetable.parse_description_days(act.get('description'))
+        if not target_days:
+            if 'Services' in flags:
+                continue
+            target_days = tuple(d for d in timetable.DAY_NAMES if d in weekdays)
+        for day in target_days:
+            date_iso = weekdays.get(day)
+            if not date_iso:
+                continue
+            for slot in client.schedule(aid, date_iso):
+                if not isinstance(slot, dict) or slot.get('Type') != 'class':
+                    continue
+                clock = slot.get('TimeStart')
+                title = timetable.normalize_course_name(slot.get('EventName') or act.get('name'))
+                if not clock or not title or (clock, title) in seen_courses[day]:
+                    continue
+                seen_courses[day].add((clock, title))
+                courses[day].append([clock, _end_time(clock, slot.get('TimeDuration')), title])
+    for day in courses:
+        courses[day].sort(key=lambda item: item[0])
+    now = datetime.datetime.now(ZoneInfo('Europe/Rome'))
+    return {
+        'gym_slots': gym_slots or [list(item) for item in timetable.GYM_SLOTS],
+        'courses': courses,
+        'updated_at': now.strftime('%d/%m/%Y %H:%M'),
+        'fetched_ts': int(time.time()),
+    }
 
 
 def week_availability(client, start, days=7):
@@ -34,12 +111,12 @@ def read_action(event):
     if not isinstance(event, dict):
         raise ValueError('Evento non valido')
     action = event.get('action')
-    if not isinstance(action, str) or action not in ('activities', 'bookings', 'schedule', 'week'):
+    if not isinstance(action, str) or action not in ('activities', 'bookings', 'schedule', 'week', 'timetable'):
         raise ValueError('Azione non riconosciuta')
     args = ()
     if action == 'schedule':
         args = (require_id(event.get('activity_id')), require_date(event.get('date')))
-    if action == 'week':
+    if action in ('week', 'timetable'):
         start = datetime.date.fromisoformat(require_date(event.get('date')))
 
     username = get_secret('SPORTRICK_USERNAME')
@@ -52,6 +129,8 @@ def read_action(event):
             client.login(username, password)
             if action == 'week':
                 return {'week': week_availability(client, start)}
+            if action == 'timetable':
+                return {'timetable': week_timetable(client, start)}
             return {action: getattr(client, action)(*args)}
     except Exception:
         raise RuntimeError('Sportrick request or response failed') from None
@@ -123,7 +202,7 @@ def lambda_handler(event, context):
             keyboard = None
             if 'ui' in event:
                 ui = event['ui']
-                if not isinstance(ui, dict) or ui.get('kind') not in ('activities', 'bookings', 'schedule', 'day', 'slot', 'booking', 'calendar', 'week'):
+                if not isinstance(ui, dict) or ui.get('kind') not in ('activities', 'bookings', 'schedule', 'day', 'slot', 'booking', 'calendar', 'week', 'timetable'):
                     raise ValueError('Descrittore non valido')
                 if __package__:
                     from . import telegram_bot
@@ -138,6 +217,13 @@ def lambda_handler(event, context):
                     text, document = telegram_bot.calendar_view(result.get('bookings'), _state_store())
                     keyboard = None
                 else:
+                    if ui['kind'] == 'timetable' and isinstance(result.get('timetable'), dict):
+                        store = _state_store()
+                        if store:
+                            try:
+                                store.put_state('orari_cache', result['timetable'], purge_at=int(time.time()) + 86400)
+                            except Exception:
+                                pass
                     text, keyboard = telegram_bot.render_ui(ui, result, chat_id)
                 if not isinstance(text, str) or not text or (keyboard is not None and not isinstance(keyboard, list)):
                     raise ValueError('Rendering non valido')
@@ -216,25 +302,31 @@ def _state_store():
 
 
 def _calendar_after_job(result, store, token, chat_id):
-    """Write or delete the Google event. An ICS file is only the fallback. Never raises."""
+    """Write or delete the Google event. Always sends ICS on booking. Never raises."""
     if not isinstance(result, dict) or result.get('status') != 'confirmed':
         return ''
     try:
         if __package__:
-            from . import google_calendar, telegram_bot
+            from . import calendar_ics, google_calendar, telegram_bot
         else:
+            import calendar_ics
             import google_calendar
             import telegram_bot
         if result.get('booking_id'):
             if google_calendar.remove(result.get('booking_id'), store) == 'failed':
-                return "L'evento potrebbe essere ancora su Google Calendar."
+                return "⚠️ L'evento potrebbe essere ancora su Google Calendar."
             return ''
         if not (result.get('date') or result.get('DateStart')):
             return ''
         outcome = google_calendar.publish(result, store)
         if outcome.get('ics'):
-            telegram_bot._send_document(token, chat_id, 'palestra.ics', outcome['ics'],
-                                        'Palestra. Un secondo import può duplicare l\'evento.')
+            telegram_bot._send_document(
+                token, chat_id, 'palestra.ics', outcome['ics'],
+                calendar_ics.caption(result, google_synced=(outcome.get('channel') == 'google')))
+        if outcome.get('channel') == 'google':
+            return '📆 Aggiunto a Google Calendar (verde).'
+        if outcome.get('channel') == 'ics':
+            return '⚠️ Google Calendar non aggiornato: usa il file .ics allegato.'
     except Exception:
         return ''
     return ''

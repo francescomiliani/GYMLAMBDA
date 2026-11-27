@@ -31,7 +31,7 @@ else:
 HELP = ('📖 Cosa posso fare\n\n'
         '🗓️ Vedere\n'
         '• /disponibilita: slot liberi e pieni dei prossimi giorni\n'
-        '• /orari: orari della sala attrezzi e dei corsi\n'
+        '• /orari: orari della sala attrezzi e dei corsi (dal portale)\n'
         '• /bookings: le tue prenotazioni\n'
         '• /status: stato dell’automazione\n\n'
         '⭐ Automazione (prenota da sola ogni giorno a mezzanotte, 7 giorni prima)\n'
@@ -165,7 +165,20 @@ def _format_read(action, result):
                 if item.get(key) is not None:
                     fields.append(f'🔖 {label}: {item[key]}')
         else:
-            fields = [f'{label}: {item[key]}' for key, label in FIELDS[action] if key in item and item[key] is not None]
+            fields = [f"🏋️ {item['EventName']}"] if item.get('EventName') else []
+            when = ' · ⏱️ '.join(str(item[k]) for k in ('TimeStart', 'TimeDuration') if item.get(k))
+            if when:
+                fields.append(f'⏰ {when}')
+            if item.get('Notes') == 'Prenota' and item.get('Status') == 'Available':
+                fields.append('🟢 Prenotabile')
+            elif item.get('Notes') == WAITLIST_NOTE:
+                fields.append('🔴 Completa (lista d’attesa disponibile)')
+            elif item.get('Notes') or item.get('Status'):
+                fields.append(f"⚪ {item.get('Notes') or item.get('Status')}")
+            if item.get('Type'):
+                fields.append(f"📋 {item['Type']}")
+            if item.get('AppointmentId') is not None:
+                fields.append(f"🔖 ID appuntamento: {item['AppointmentId']}")
         sections.append('\n'.join(fields) if fields else 'Nessun campo disponibile')
     return titles[action] + ':\n\n' + '\n\n'.join(sections)
 
@@ -222,8 +235,16 @@ def _handle_message(message, token, owner, update_id=None):
                                      [{'text': '📡 Stato', 'callback_data': 'menu:status'},
                                       {'text': '⚙️ Automazione', 'callback_data': 'menu:automation'}],
                                      [{'text': '❓ Aiuto', 'callback_data': 'menu:help'}]])
-    elif command == '/orari' and len(parts) == 1:
-        _send(token, chat_id, timetable.format_week())
+    elif command == '/orari' and (len(parts) == 1 or parts == ['/orari', 'refresh']):
+        refresh = len(parts) == 2
+        cached = None if refresh else _cached_orari()
+        if cached:
+            _send(token, chat_id, timetable.format_week(cached['gym_slots'], cached['courses'], cached.get('updated_at')),
+                  _orari_keyboard())
+        elif refresh or _async_reads():
+            _run_ui(token, chat_id, owner, {'kind': 'timetable', 'date': _today().isoformat()})
+        else:
+            _send(token, chat_id, timetable.format_week(), _orari_keyboard())
     elif command == '/disponibilita' and len(parts) == 1:
         _run_ui(token, chat_id, owner, {'kind': 'week', 'date': _today().isoformat()})
     elif command == '/status' and len(parts) == 1:
@@ -427,7 +448,8 @@ def _status_text(token):
 
     def schedule():
         snapshot = _scheduler().get_schedule()
-        return (f'{snapshot.get("State")}, {describe_schedule(snapshot)}, '
+        state = '🟢 attiva' if snapshot.get('State') == 'ENABLED' else '⏸️ sospesa'
+        return (f'{state}, {describe_schedule(snapshot)}, '
                 f'prossima esecuzione {_next_run(snapshot, now)}')
 
     def webhook():
@@ -442,7 +464,11 @@ def _status_text(token):
 
     def last_run():
         item = _store().get_state('last_run')
-        return f'{item["at"]} {item["status"]} (lezione {item["date"]})' if item else 'nessuna esecuzione registrata'
+        if not item:
+            return 'nessuna esecuzione registrata'
+        badge = {'completed': '✅ completata', 'uncertain': '⚠️ incerta', 'skipped': '⏭️ saltata'}.get(
+            item.get('status'), item.get('status'))
+        return f'{item["at"]} {badge} (lezione {item["date"]})'
 
     def skips():
         found = [(now.date() + datetime.timedelta(days=n)).isoformat() for n in range(15)]
@@ -451,7 +477,7 @@ def _status_text(token):
 
     section('⚙️ Automazione', schedule)
     section('⭐ Preferenze', lambda: timetable.format_prefs(_store().get_state('prefs')))
-    section('⏳ Lista d’attesa automatica', lambda: 'attiva' if _waitlist_enabled(_store()) else 'spenta')
+    section('⏳ Lista d’attesa automatica', lambda: '🟢 attiva' if _waitlist_enabled(_store()) else '⏸️ spenta')
     section('🕘 Ultima esecuzione', last_run)
     section('⏭️ Date saltate (prossimi 14 giorni)', skips)
     section('🔌 Telegram', webhook)
@@ -472,9 +498,9 @@ def _confirmation_message(owner, payload, update_id, store=None, summary=None, e
              'disable': 'Disabilitazione automazione',
              'prefs': 'Preferenze di prenotazione', 'skip': 'Occorrenza dell’automazione',
              'waitlist_auto': 'Lista d’attesa automatica'}
-    labels = {'activity_id': 'ID attività', 'date': 'Data', 'appointment_id': 'ID appuntamento',
-              'booking_id': 'ID impegno', 'days': 'Giorni', 'hour': 'Ora', 'minute': 'Minuti',
-              'day': 'Giorno', 'times': 'Orari in ordine di priorità', 'enabled': 'Attiva'}
+    labels = {'activity_id': '🔖 ID attività', 'date': '📅 Data', 'appointment_id': '🔖 ID appuntamento',
+              'booking_id': '🔖 ID impegno', 'days': '📆 Giorni', 'hour': '⏰ Ora', 'minute': '⏱️ Minuti',
+              'day': '📆 Giorno', 'times': '⏰ Orari in ordine di priorità', 'enabled': '⚡ Attiva'}
 
     def value(key):
         if isinstance(payload[key], bool):
@@ -485,9 +511,9 @@ def _confirmation_message(owner, payload, update_id, store=None, summary=None, e
 
     details = '\n'.join(f'{label}: {value(key)}' for key, label in labels.items() if key in payload)
     if payload['action'] == 'skip':
-        details += '\nEffetto: ' + ('non prenotare questa data' if payload['skipped'] else 'riprendi a prenotare questa data')
+        details += '\n👉 Effetto: ' + ('non prenotare questa data' if payload['skipped'] else 'riprendi a prenotare questa data')
     if payload['action'] == 'waitlist_auto':
-        details += '\nEffetto: ' + ('se la prima scelta è piena entro anche in lista d’attesa' if payload['enabled'] else 'nessuna lista d’attesa automatica')
+        details += '\n👉 Effetto: ' + ('se la prima scelta è piena entro anche in lista d’attesa' if payload['enabled'] else 'nessuna lista d’attesa automatica')
     if summary:
         details = summary + '\n' + details
     return ('🤔 Confermi: ' + names[payload['action']] + '?\n' + details +
@@ -675,9 +701,30 @@ def _read_request(ui):
         return {'action': 'bookings' if kind != 'activities' else 'activities'}
     if kind == 'booking':
         return {'action': 'bookings'}
-    if kind == 'week':
-        return {'action': 'week', 'date': require_date(ui['date'])}
+    if kind in ('week', 'timetable'):
+        return {'action': kind, 'date': require_date(ui['date'])}
     return {'action': 'schedule', 'activity_id': ui['activity_id'], 'date': ui['date']}
+
+
+ORARI_CACHE_TTL = 86400
+
+
+def _orari_keyboard():
+    return [[{'text': '🔄 Aggiorna dal portale', 'callback_data': 'orari:refresh'}]]
+
+
+def _cached_orari():
+    try:
+        cached = _store().get_state('orari_cache')
+    except Exception:
+        return None
+    if (not isinstance(cached, dict) or not isinstance(cached.get('courses'), dict)
+            or not isinstance(cached.get('gym_slots'), list)):
+        return None
+    fetched = cached.get('fetched_ts')
+    if type(fetched) is not int or time.time() - fetched >= ORARI_CACHE_TTL:
+        return None
+    return cached
 
 
 def _parse_ui(data, owner, update_id):
@@ -727,9 +774,9 @@ def _day_view(ui, slots):
     title = f'📆 {WEEKDAYS[day.weekday()]} {day.strftime("%d/%m/%Y")}'
     text = title + (':\n' + '\n'.join(lines) if lines else ': nessuno slot.')
     if any(b is None for b in buttons[:BUTTON_LIMIT]):
-        text += '\nAlcuni identificativi sono troppo lunghi per un pulsante: usa /book o /waitlist_join.'
+        text += '\nℹ️ Alcuni identificativi sono troppo lunghi per un pulsante: usa /book o /waitlist_join.'
     elif len([b for b in buttons if b]) > BUTTON_LIMIT:
-        text += f'\nMostrati solo i primi {BUTTON_LIMIT} pulsanti.'
+        text += f'\nℹ️ Mostrati solo i primi {BUTTON_LIMIT} pulsanti.'
     return text, _rows(buttons[:BUTTON_LIMIT]) + [[{'text': '⬅️ Indietro', 'callback_data': 'fa:' + activity_id}]]
 
 
@@ -797,6 +844,11 @@ def render_ui(ui, result, owner, store=None):
         return _day_view(ui, result['schedule'])
     if kind == 'week':
         return _week_view(result['week'])
+    if kind == 'timetable':
+        data = result.get('timetable')
+        if not isinstance(data, dict) or not isinstance(data.get('courses'), dict):
+            raise ValueError('Risultato non valido')
+        return timetable.format_week(data.get('gym_slots'), data.get('courses'), data.get('updated_at')), _orari_keyboard()
     sel = ui.get('sel')
     if not isinstance(sel, str) or not SELECTION_ID_PATTERN.fullmatch(sel):
         raise ValueError('Identità selezione non valida')
@@ -909,6 +961,9 @@ def _handle_callback(update, callback, token, owner):
     if data in ('menu:automation', 'menu:help', 'menu:orari', 'menu:status', 'menu:calendar', 'menu:disponibilita'):
         _handle_message({'chat': callback['message']['chat'], 'text': '/' + data.split(':')[1]}, token, owner)
         return
+    if data == 'orari:refresh':
+        _handle_message({'chat': callback['message']['chat'], 'text': '/orari refresh'}, token, owner)
+        return
     if isinstance(data, str) and data.startswith('cancel:'):
         confirmation = data[len('cancel:'):]
         if not confirmation:
@@ -931,7 +986,13 @@ def _handle_callback(update, callback, token, owner):
             _send(token, chat_id, '⏳ Operazione in corso o esito incerto; verifica impegni.')
             return
         result = job.get('result') if job else None
-        _send(token, chat_id, 'ℹ️ Operazione già ricevuta. Risultato: ' + json.dumps(result, ensure_ascii=False, default=str))
+        if isinstance(result, dict) and 'status' in result:
+            summary = telegram_worker.outcome_text(result)
+        elif result is not None:
+            summary = str(result)
+        else:
+            summary = 'nessun dettaglio'
+        _send(token, chat_id, f'ℹ️ Operazione già ricevuta.\n{summary}')
         return
     action = job.get('payload', {}).get('action')
     if action in MUTATIONS:
