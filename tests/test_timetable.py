@@ -13,8 +13,23 @@ class TimetableTests(unittest.TestCase):
         self.assertIn('Pranzo: 12:30  ·  13:30', text)
         self.assertIn('Sera: 18:15  ·  19:15', text)
         self.assertIn('Lun: 13:00 GAG  ·  18:30 Functional Training', text)
-        self.assertIn('Ven: 12:30 Cross Training  ·  13:30 Functional Training  ·  18:30 Functional Training', text)
+        self.assertIn('Ven: 12:30 Cross Training  ·  13:30 Mobility  ·  18:30 Functional Training', text)
         self.assertNotIn('Sab', text)
+
+    def test_live_timetable_formatting_and_helpers(self):
+        self.assertEqual(timetable.parse_description_days('Mercoledì, Giovedì e Venerdì'), ('WED', 'THU', 'FRI'))
+        self.assertEqual(timetable.parse_description_days('Lunedì'), ('MON',))
+        self.assertEqual(timetable.parse_description_days(''), ())
+        self.assertEqual(timetable.normalize_course_name('GAG'), 'GAG')
+        self.assertEqual(timetable.normalize_course_name('CROSS TRAINING'), 'Cross Training')
+        live = timetable.format_week(
+            [['07:00', '08:00']],
+            {'MON': [['13:00', '14:00', 'GAG']], 'FRI': [['13:30', '14:30', 'Mobility']]},
+            updated_at='27/11/2026 12:00',
+        )
+        self.assertIn('Aggiornato dal portale il 27/11/2026 12:00', live)
+        self.assertIn('• Ven: 13:30 Mobility', live)
+        self.assertIn('• Mar: nessun corso', live)
 
     def test_parse_times_keeps_priority_order_and_rejects_unknown_slots(self):
         self.assertEqual(timetable.parse_times('12:30,07:00'), ['12:30', '07:00'])

@@ -85,6 +85,7 @@ def require_date(value):
 class SportrickClient:
     def __init__(self, session):
         self.session = session
+        self._catalog = None
 
     def login(self, username, password):
         url = BASE + '/Account/Login?returnUrl=%2FreplywellnessTO'
@@ -113,12 +114,16 @@ class SportrickClient:
         parser.feed(html)
         if not parser.activities and not re.search(r'<title>\s*ChooseActivity\s*-\s*Sportrick SocialBooking\s*</title>', html, re.I):
             raise RuntimeError('Pagina delle attività non riconosciuta')
+        self._catalog = parser.activities
         return parser.activities
+
+    def _catalog_activities(self):
+        return self._catalog if self._catalog is not None else self.activities()
 
     def schedule(self, activity_id, date):
         require_id(activity_id)
         require_date(date)
-        activity = next((x for x in self.activities() if x['id'] == activity_id), None)
+        activity = next((x for x in self._catalog_activities() if x['id'] == activity_id), None)
         if not activity:
             raise ValueError('Attività non presente nel catalogo')
         data = {'currentDate': date, 'activityID': activity_id, 'skillID': 0, 'activityFlags': activity['flags'], 'getForCatchUp': 'false'}

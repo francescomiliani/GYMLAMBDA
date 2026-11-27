@@ -52,6 +52,16 @@ class SportrickClientTests(unittest.TestCase):
             client.schedule('123', '2026-11-17')
         self.session.post.assert_not_called()
 
+    def test_schedule_reuses_cached_catalog_within_session(self):
+        client = self.client()
+        self.session.get.return_value = response(text=CATALOG)
+        self.session.post.return_value = response(payload={'status': 'OK', 'data': []})
+        client.schedule('260634532724900628', '2026-11-17')
+        client.schedule('260634532724900628', '2026-11-18')
+        self.assertEqual(self.session.get.call_count, 1)
+        client.activities()
+        self.assertEqual(self.session.get.call_count, 2)
+
     def test_bookings_only_returns_expected_fields_and_string_id(self):
         client = self.client()
         self.session.get.return_value = response(payload={'status': 'OK', 'data': [{'id': 260634532724900629, 'DateStart': '17/11/2026', 'TimeStart': '07:00', 'description': 'PILATES', 'isOnWaitlist': True, 'secret': 'omit'}]})

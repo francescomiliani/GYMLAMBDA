@@ -36,22 +36,56 @@ COURSES = {
     'WED': (('13:00', '14:00', 'Cross Training'), ('18:30', '19:30', 'Total Body')),
     'THU': (('08:00', '09:00', 'Cross Training'), ('13:00', '14:00', 'Functional Training'),
             ('18:30', '19:30', 'Pilates')),
-    'FRI': (('12:30', '13:30', 'Cross Training'), ('13:30', '14:30', 'Functional Training'),
+    'FRI': (('12:30', '13:30', 'Cross Training'), ('13:30', '14:30', 'Mobility'),
             ('18:30', '19:30', 'Functional Training')),
 }
 
 
-def format_week():
+def parse_description_days(description):
+    """Extract ordered MON..FRI codes from a Sportrick activity description."""
+    if not isinstance(description, str) or not description.strip():
+        return ()
+    text = description.upper().replace('Ì', 'I')
+    found = set()
+    for token in re.findall(r'[A-Z]+', text):
+        day = DAY_ALIASES.get(token, token)
+        if day in DAY_NAMES:
+            found.add(day)
+    return tuple(day for day in DAYS[:5] if day in found)
+
+
+def normalize_course_name(name):
+    """Format uppercase Sportrick course names cleanly while preserving acronyms like GAG."""
+    words = str(name or '').strip().split()
+    formatted = []
+    for word in words:
+        if word.upper() == 'GAG':
+            formatted.append('GAG')
+        elif word.isupper() or word.islower():
+            formatted.append(word.capitalize())
+        else:
+            formatted.append(word)
+    return ' '.join(formatted)
+
+
+def format_week(gym_slots=None, courses=None, updated_at=None):
+    slots_src = gym_slots if gym_slots is not None else GYM_SLOTS
+    courses_src = courses if courses is not None else COURSES
     lines = ['🗓️ Orari della palestra', '', '🏋️ Sala attrezzi (lun-ven, slot da 1 ora)']
     for emoji, name, start, end in PERIODS:
-        slots = [a for a, _ in GYM_SLOTS if start <= a < end]
+        slots = [a for a, _ in slots_src if start <= a < end]
         if slots:
             lines.append(f'{emoji} {name}: ' + '  ·  '.join(slots))
     lines += ['', '🧘 Sala corsi']
     for day, name in DAY_NAMES.items():
-        lines.append(f'• {name[:3]}: ' + '  ·  '.join(f'{a} {title}' for a, _, title in COURSES[day]))
-    lines += ['', '👉 Disponibilità in tempo reale: /disponibilita',
-              'ℹ️ Dati dalla foto del 2026-11-18, verifica sempre sul portale.']
+        items = courses_src.get(day) or ()
+        if items:
+            lines.append(f'• {name[:3]}: ' + '  ·  '.join(f'{a} {title}' for a, _, title in items))
+        else:
+            lines.append(f'• {name[:3]}: nessun corso')
+    footer = (f'ℹ️ Aggiornato dal portale il {updated_at}.' if updated_at
+              else 'ℹ️ Dati di riferimento verificati sul portale il 2026-11-27.')
+    lines += ['', '👉 Disponibilità in tempo reale: /disponibilita', footer]
     return '\n'.join(lines)
 
 
