@@ -3,7 +3,7 @@ title: Telegram bot on AWS
 type: architecture
 status: canonical
 owner: gymbooking
-last-verified: 2026-11-27
+last-verified: 2026-11-28
 relevant-code:
   - infra/terraform/lambda_bot.tf
   - lambda_function/telegram_bot.py
@@ -56,7 +56,7 @@ verificare prima di operare.
 |---|---|
 | Lambda webhook (`telegram_bot`) | Function URL pubblica `AuthType: NONE`. Verifica secret e utente autorizzato, registra conferme, accoda lavoro. Risponde 403 senza secret, 405 su GET. |
 | Lambda worker (`telegram_worker`) | Esegue letture e mutazioni in modo asincrono, notifica l'esito. Timeout 180 s, retry asincroni 0. |
-| Lambda guardia (`scheduled_guard`) | Target della schedule, versione 5. At-most-once per occorrenza. |
+| Lambda guardia (`scheduled_guard`) | Target della schedule, versione 7. At-most-once per occorrenza. |
 | Lambda `waitlist_watch` | Schedule `gymbot-waitlist-watch` (30 minuti, 06:00-22:30). Controlla gli impegni sul portale: avvisa quando una voce passa da lista a partecipante e, se la voce promossa è sala attrezzi, cancella automaticamente l'eventuale ripiego di priorità inferiore in `/prefs`. Timeout 60 s, retry 0. Risorse in `infra/terraform/waitlist_watch.tf`, non nello stack SAM. |
 | DynamoDB | Una tabella provisioned 1 RCU / 1 WCU, TTL su `purge_at`. Conferme, deduplica, stato dei job. |
 | SSM Parameter Store | Cinque `SecureString` Standard `/gymbot/*`, chiave AWS managed `alias/aws/ssm`, lette a runtime da `ssm_config.get_secret`. |
@@ -66,7 +66,7 @@ verificare prima di operare.
 
 Risorse preesistenti importate in Terraform: Lambda `GymBooking-personale`
 (legacy, non idempotente) e schedule `gym-booking-mwf-0700` (`ENABLED`,
-`cron(0 0 ? * MON,TUE,WED,THU,FRI,SAT,SUN *)` in `Europe/Rome`, retry di consegna 0, target la versione 5 del guard).
+`cron(0 0 ? * MON,TUE,WED,THU,FRI,SAT,SUN *)` in `Europe/Rome`, retry di consegna 0, target la versione 7 del guard).
 
 ## Invarianti
 
@@ -104,7 +104,7 @@ Dati nella stessa tabella DynamoDB (`state#prefs`, `state#skip#DATA`, `state#las
 - Il corso (sala corsi) e' previsto nel modello (`activity` per voce) ma oggi le preferenze validano
   solo la sala attrezzi.
 
-Sezione verificata sul codice, sui test e su AWS il 2026-11-27 (`state#prefs` su `MON`, `WED`, `FRI` = `08:00` con ripiego `07:00`; schedule `gym-booking-mwf-0700` `ENABLED` sulla versione 5 del guard).
+Sezione verificata sul codice, sui test e su AWS il 2026-11-28 (`state#prefs` su `MON`, `WED`, `FRI` = `08:00` con ripiego `07:00`; schedule `gym-booking-mwf-0700` `ENABLED` sulla versione 7 del guard).
 
 ## Calendario
 
@@ -159,7 +159,7 @@ Dal 2026-11-18 `gym-booking-mwf-0700` è `ENABLED`. Dal 2026-11-19 usa l'espress
 verifica lo stesso giorno sette giorni dopo (limite del portale, che rifiuta prenotazioni a
 nove giorni) e prenota solo se è presente in `/prefs` (attualmente `MON`, `WED`, `FRI` = `08:00` con ripiego `07:00`).
 
-Il target è la versione 5 di `scheduled_guard` (non `$LATEST`). Retry dello
+Il target è la versione 7 di `scheduled_guard` (non `$LATEST`). Retry dello
 scheduler e della Lambda: 0. Età massima dell'evento: 60 secondi. Il bot puo'
 consultare e disattivare la schedule. `/enable` dal bot resta bloccato: vedi
 `docs/decisions/0002-schedule-enable-blocked.md`. `BotScheduler.enable()` esiste

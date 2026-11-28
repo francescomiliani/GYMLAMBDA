@@ -25,7 +25,7 @@ sono stati rimossi. Ogni comando che modifica AWS richiede l'autorizzazione espl
   `ignore_changes`: il bot ha risposto 502 finche' non e' stato rimesso il pacchetto SAM originale da S3
   (bucket `aws-sam-cli-managed-default-samclisourcebucket-*`). Causa non determinata. Prima e dopo ogni apply
   confrontare `CodeSize` delle tre Lambda con `aws lambda get-function-configuration`.
-- Il guard e' pubblicato a mano (`update-function-code --publish`, oggi versione 6) e poi la schedule viene aggiornata sul nuovo ARN; con `publish = false` Terraform non pubblica versioni.
+- Il guard e' pubblicato a mano (`update-function-code --publish`, oggi versione 7) e poi la schedule viene aggiornata sul nuovo ARN; con `publish = false` Terraform non pubblica versioni.
 - `SNS_TOPIC_ARN` del guard e' vuota in esercizio: `guard_sns_enabled = false` la riproduce.
 - Il permesso `lambda:InvokeFunction` della Function URL ha la condizione `lambda:InvokedViaFunctionUrl`
   (`invoked_via_function_url = true`).
