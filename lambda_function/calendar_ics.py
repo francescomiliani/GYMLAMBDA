@@ -97,11 +97,11 @@ IMPORT_NOTE = ('\n\n⚠️ Importa il file in Google Calendar.\n'
 def caption(item=None, *, google_synced=False):
     title = summary(item) if isinstance(item, dict) else 'Palestra'
     span = window(item) if isinstance(item, dict) else None
-    head = f'📅 {title} · {span[0]:%d/%m/%Y} · {span[0]:%H:%M}' if span else f'📅 {title}'
-    note = ('⚠️ File di backup (già aggiunto a Google Calendar: un secondo import può duplicare l\'evento).'
+    head = f'🏋️ {title}\n📅 {span[0]:%d/%m/%Y}\n⏰ {span[0]:%H:%M}' if span else f'🏋️ {title}'
+    note = ('⚠️ File di backup, già aggiunto a Google Calendar.\n(Un secondo import può duplicare l\'evento.)'
             if google_synced else
-            '⚠️ Importalo solo se non è già su Google Calendar (un secondo import può duplicare l\'evento).')
-    return f'{head}\n{note}'
+            '⚠️ Importalo solo se non è già su Google Calendar.\n(Un secondo import può duplicare l\'evento.)')
+    return f'{head}\n\n{note}'
 
 
 def document_body(chat_id, filename, content, caption):

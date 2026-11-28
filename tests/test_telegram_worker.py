@@ -51,7 +51,7 @@ class TelegramWorkerTests(unittest.TestCase):
                 {'status': 'confirmed', 'course': 'SALA ATTREZZI', 'date': '2026-12-04', 'time': '08:00'}, None, 't', 'c')
         self.assertIn('Aggiunto a Google Calendar (verde)', note)
         doc.assert_called_once()
-        self.assertIn('📅 SALA ATTREZZI · 04/12/2026 · 08:00', doc.call_args.args[4])
+        self.assertIn('🏋️ SALA ATTREZZI\n📅 04/12/2026\n⏰ 08:00', doc.call_args.args[4])
 
     def test_invalid_input_never_opens_session(self):
         events = (None, {}, {'action': []}, {'action': 'book'}, {'action': 'cancel'},

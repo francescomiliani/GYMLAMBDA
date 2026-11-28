@@ -483,7 +483,7 @@ class TelegramBotTests(unittest.TestCase):
         for expected in (
             '⚙️ Automazione\n• Stato: 🟢 attiva\n• Quando: ogni lunedì, mercoledì, venerdì alle 07:00\n• Prossima:',
             '• Lunedì: 🌅 07:00 → 🍽️ 12:30',
-            '• 16/11 07:00 · ✅ completata\n• Lezione: 2026-11-23',
+            '• ✅ completata 16/11 07:00\n• Lezione: 2026-11-23',
             '⏳ Lista d’attesa automatica\n• 🟢 attiva',
             '• 4 update in coda',
             '400 Bad Request',

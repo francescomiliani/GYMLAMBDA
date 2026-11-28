@@ -101,8 +101,12 @@ resource "aws_lambda_function_event_invoke_config" "worker" {
 
 # La schedule punta a una versione immutabile (ADR 0002), mai a $LATEST.
 # Migrazione: publish = false e ignore_changes su publish, cosi' l'apply non pubblica
-# una nuova versione e non sposta il target della schedule attiva (oggi versione 2).
+# una nuova versione e non sposta il target della schedule attiva.
 # Per distribuire nuovo codice del guard: rimuovere publish dall'ignore_changes e usare publish = true.
+# Se una versione viene pubblicata o la schedule spostata fuori da Terraform (CLI publish-version /
+# update-schedule), il successivo terraform apply allinea aws_iam_role_policy.scheduler,
+# aws_lambda_function_event_invoke_config.guard_version e il target della schedule all'ultima versione
+# pubblicata; finche' non lo si fa, lo scheduler riceve AccessDenied. Verificare con aws iam get-role-policy.
 resource "aws_lambda_function" "guard" {
   function_name = var.existing.guard_function_name
   role          = aws_iam_role.guard.arn

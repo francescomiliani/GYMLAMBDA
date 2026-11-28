@@ -126,7 +126,7 @@ def _ics_caption(result):
         return calendar_ics.caption(result, google_synced=(result.get('calendar') == 'google'))
     except Exception:
         course = result.get('course') or result.get('description') or 'Palestra'
-        return f"📅 {course} · {result.get('date', '')} · {result.get('time', '')}\n⚠️ Importalo solo se non è già su Google Calendar."
+        return f"🏋️ {course}\n📅 {result.get('date', '')}\n⏰ {result.get('time', '')}\n\n⚠️ Importalo solo se non è già su Google Calendar."
 
 
 # La notifica non deve mai far fallire una prenotazione già confermata.

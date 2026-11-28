@@ -83,6 +83,7 @@ invece della Lambda legacy `GymBooking-personale`. Dal 2026-11-27 è `ENABLED`,
 - Il guard registra l'occorrenza in DynamoDB (at-most-once) e prenota con `app.lambda_handler` nello stesso pacchetto. Non invoca la Lambda legacy.
 - Ruolo scheduler: aggiunta la policy inline `InvokeGymBookingGuard`; la vecchia
   `InvokeGymBooking` e' stata lasciata come backup per il rollback.
+- Se una versione del guard viene pubblicata o la schedule spostata fuori da Terraform (CLI `publish-version` / `update-schedule`), il successivo `terraform apply` allinea policy IAM dello scheduler, invoke config `guard_version` e target della schedule all'ultima versione pubblicata; finché non lo si fa, lo scheduler riceve AccessDenied. Verificare con `aws iam get-role-policy`.
 - La Lambda legacy resta deployata e invocabile direttamente.
 - La schedule su AWS usa `cron(0 0 ? * MON,TUE,WED,THU,FRI,SAT,SUN *)` sulla versione 6 del guard: ogni giorno prenota la lezione a sette giorni se il giorno è in `/prefs` (attualmente `MON/WED/FRI`: `08:00` con ripiego `07:00`). Senza preferenze salvate usa `BookingTime`. Una data in `/skip`, o un giorno tolto dalle preferenze, non si prenota.
 

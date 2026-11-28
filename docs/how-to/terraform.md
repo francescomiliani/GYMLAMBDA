@@ -72,6 +72,7 @@ elementi), la Function URL, i log group, i ruoli e la schedule erano tutti ancor
   Per distribuire, rimuoverlo in un commit dedicato e leggere il piano: il guard ha ora `publish = false` (e `publish` in `ignore_changes`) per non spostare il target della
   schedule attiva. Per distribuire il guard: `publish = true`, tolto da `ignore_changes`; ogni nuovo codice pubblica
   una versione e sposta il target della schedule; l'invoke config con retry 0 segue la versione. La Lambda legacy non si distribuisce da Terraform.
+  Se una versione del guard viene pubblicata o la schedule spostata fuori da Terraform (CLI `publish-version` / `update-schedule`), il successivo `terraform apply` allinea policy IAM dello scheduler, invoke config `guard_version` e target della schedule all'ultima versione pubblicata; finché non lo si fa, lo scheduler riceve AccessDenied. Verificare con `aws iam get-role-policy`.
 - Schedule: `state` ed `schedule_expression` sono in `ignore_changes` perche' li governano il bot e la procedura
   amministrativa (ADR 0002). Terraform non accende mai la schedule.
 

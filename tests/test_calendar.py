@@ -71,7 +71,7 @@ class CalendarIcsTests(unittest.TestCase):
         item = {'course': 'SALA ATTREZZI', 'date': '2026-12-04', 'time': '08:00'}
         cap_unsynced = calendar_ics.caption(item, google_synced=False)
         cap_synced = calendar_ics.caption(item, google_synced=True)
-        self.assertIn('📅 SALA ATTREZZI · 04/12/2026 · 08:00', cap_unsynced)
+        self.assertIn('🏋️ SALA ATTREZZI\n📅 04/12/2026\n⏰ 08:00', cap_unsynced)
         self.assertIn('Importalo solo', cap_unsynced)
         self.assertIn('File di backup', cap_synced)
 
@@ -220,7 +220,7 @@ class NotifyCalendarTests(unittest.TestCase):
         self.assertEqual(result['calendar'], 'ics')
         self.assertIn('sendMessage', calls[0][0])
         self.assertIn('sendDocument', calls[1][0])
-        self.assertIn('📅 SALA ATTREZZI · 02/01/2099 · 07:00', calls[1][1]['caption'])
+        self.assertIn('🏋️ SALA ATTREZZI\n📅 02/01/2099\n⏰ 07:00', calls[1][1]['caption'])
         reply = unittest.mock.Mock()
         reply.json.return_value = {'ok': True}
         reply.raise_for_status.return_value = None

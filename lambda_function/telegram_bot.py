@@ -421,7 +421,8 @@ def _automation_view(snapshot, now, prefs, is_skipped, prefs_known=True):
         if not prefs_known:
             lines.append('❔ Preferenze non leggibili in questo momento.')
         elif prefs is None:
-            lines.append('📌 Nessuna preferenza salvata: userò l’orario predefinito.\n✏️ Impostale con /prefs.')
+            lines.append('📌 Nessuna preferenza salvata: userò l’orario predefinito.')
+            lines.append('✏️ Impostale con /prefs.')
         elif is_skipped(target):
             lines.append(f'⏭️ {label} è saltato: non prenoto.')
             buttons.append(_button(f'▶️ Riprendi {label}', f'auto:resume:{target:%Y%m%d}'))
@@ -515,7 +516,7 @@ def _status_text(token):
             return '• nessuna esecuzione registrata'
         badge = {'completed': '✅ completata', 'uncertain': '⚠️ incerta', 'skipped': '⏭️ saltata'}.get(
             item.get('status'), item.get('status'))
-        return f'• {item["at"]} · {badge}\n• Lezione: {item["date"]}'
+        return f'• {badge} {item["at"]}\n• Lezione: {item["date"]}'
 
     def skips():
         found = [(now.date() + datetime.timedelta(days=n)).isoformat() for n in range(15)]

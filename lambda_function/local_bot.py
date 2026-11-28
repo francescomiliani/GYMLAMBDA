@@ -198,7 +198,7 @@ class LocalBot:
         self.store.put_state('last_run', {'at': now.strftime('%d/%m %H:%M'), 'date': date, 'status': status})
         try:
             text = {'confirmed': f'🎉 Prenotazione programmata confermata!\n\n📅 {date} · ⏰ {booked}',
-                    'skipped': f'⏭️ Prenotazione programmata saltata per {date} (data saltata o nessuna preferenza per quel giorno).',
+                    'skipped': f'⏭️ Prenotazione programmata saltata per {date}\n(data saltata o nessuna preferenza per quel giorno).',
                     }.get(status, '⚠️ Esito prenotazione programmata incerto: verifica gli impegni.')
             telegram_bot._send(self.token, self.chat, text)
             if status == 'confirmed' and isinstance(result, dict):
