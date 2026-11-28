@@ -151,7 +151,7 @@ def notify(result, action='book'):
             'confirmed': f"⏳ In lista d'attesa per le {wait.get('time')}: ti avviso se si libera un posto.",
             'rejected': f"🚫 Lista d'attesa per le {wait.get('time')} non riuscita.",
         }.get(wait.get('status'), f"⚠️ Lista d'attesa per le {wait.get('time')} con esito incerto: verifica gli impegni."))
-    message = '\n\n'.join([head, f'🏋️ {course}\n📅 {date} · ⏰ {clock}', *notes])
+    message = '\n\n'.join([head, f'🏋️ {course}\n📅 {date}\n⏰ {clock}', *notes])
     notifications = {}
     topic = os.environ.get('SNS_TOPIC_ARN')
     if topic:

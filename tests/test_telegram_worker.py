@@ -44,7 +44,7 @@ class TelegramWorkerTests(unittest.TestCase):
         text = telegram_worker.outcome_text({'status': 'confirmed', 'course': 'SALA ATTREZZI', 'date': '2026-12-04', 'time': '08:00'})
         self.assertIn('✅ Esito operazione: confermato', text)
         self.assertIn('🏋️ SALA ATTREZZI', text)
-        self.assertIn('📅 2026-12-04 · ⏰ 08:00', text)
+        self.assertIn('📅 2026-12-04\n⏰ 08:00', text)
         with patch('lambda_function.google_calendar.publish', return_value={'channel': 'google', 'ics': 'BEGIN:VCALENDAR'}), \
                 patch('lambda_function.telegram_bot._send_document') as doc:
             note = telegram_worker._calendar_after_job(

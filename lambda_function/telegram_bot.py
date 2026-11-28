@@ -44,14 +44,18 @@ HELP = (
     '• /skip DATA: salta un giorno (es. /skip 2026-11-25)\n'
     '• /skip off DATA: riprendi un giorno\n'
     '• /waitlist: lista d’attesa automatica\n'
-    '  /waitlist on  |  /waitlist off\n'
+    '  /waitlist on\n'
+    '  /waitlist off\n'
     '• /automation: prossima esecuzione\n'
     '• /disable: sospendi l’automazione\n\n'
     '🔧 Comandi avanzati\n'
     '• /activities\n'
     '• /schedule ID DATA\n'
-    '• /book · /cancel ID\n'
-    '• /waitlist_join · /waitlist_leave ID · /waitlist_confirm ID\n'
+    '• /book\n'
+    '• /cancel ID\n'
+    '• /waitlist_join\n'
+    '• /waitlist_leave ID\n'
+    '• /waitlist_confirm ID\n'
     '• /calendar\n\n'
     'ℹ️ Per le azioni servono gli ID mostrati da /bookings, /activities e /schedule.\n'
     'L’attivazione è bloccata.'
@@ -174,11 +178,9 @@ def _format_read(action, result):
                 fields.append(f"🔖 ID attività: {item['id']}")
         elif action == 'bookings':
             fields = [f"🏋️ {item['description']}"] if item.get('description') else []
-            when = ' · '.join(str(item[key]) for key in ('DateStart', 'TimeStart') if item.get(key))
-            if when:
-                fields.append(f'📅 {when}')
-            if item.get('TimeDuration'):
-                fields.append(f"⏱️ {item['TimeDuration']}")
+            for key, emoji in (('DateStart', '📅'), ('TimeStart', '⏰'), ('TimeDuration', '⏱️')):
+                if item.get(key):
+                    fields.append(f'{emoji} {item[key]}')
             if item.get('isOnWaitlist'):
                 fields.append('⏳ In lista d’attesa')
             if item.get('isService'):
@@ -194,9 +196,9 @@ def _format_read(action, result):
                     fields.append(f'🔖 {label}: {item[key]}')
         else:
             fields = [f"🏋️ {item['EventName']}"] if item.get('EventName') else []
-            when = ' · ⏱️ '.join(str(item[k]) for k in ('TimeStart', 'TimeDuration') if item.get(k))
-            if when:
-                fields.append(f'⏰ {when}')
+            for key, emoji in (('TimeStart', '⏰'), ('TimeDuration', '⏱️')):
+                if item.get(key):
+                    fields.append(f'{emoji} {item[key]}')
             if item.get('Notes') == 'Prenota' and item.get('Status') == 'Available':
                 fields.append('🟢 Prenotabile')
             elif item.get('Notes') == WAITLIST_NOTE:
@@ -329,7 +331,8 @@ def _waitlist_toggle(parts, token, chat_id, owner, update_id):
     if len(parts) == 1:
         on = _waitlist_enabled(_store())
         _send(token, chat_id, '⏳ Lista d’attesa automatica: ' + ('🟢 attiva' if on else '⏸️ spenta')
-              + '\n\nSe la prima scelta è piena, prenoto il ripiego libero ed entro anche in lista sulla prima scelta.'
+              + '\n\nSe la prima scelta è piena, prenoto il ripiego libero.'
+              + '\nEntro anche in lista sulla prima scelta.'
               + '\n\n✏️ Cambia: /waitlist ' + ('off' if on else 'on'))
         return
     if len(parts) != 2 or parts[1].lower() not in ('on', 'off'):
@@ -429,7 +432,8 @@ def _automation_view(snapshot, now, prefs, is_skipped, prefs_known=True):
         elif not times:
             lines.append(f'💤 {label} non è nelle preferenze: non prenoto.')
         else:
-            lines.append(f'🏋️ Prenoterò {label}: ' + ' → '.join(f'{timetable.period_of(t)[0]} {t}' for t in times))
+            lines.append(f'🏋️ Prenoterò {label}, in ordine di preferenza:')
+            lines.extend(f'{i}. {timetable.period_of(t)[0]} {t}' for i, t in enumerate(times, 1))
             buttons.append(_button(f'⏭️ Salta {label}', f'auto:skip:{target:%Y%m%d}'))
     elif active:
         lines.append('➡️ Prossima esecuzione non calcolabile.')
@@ -815,15 +819,15 @@ def _day_view(ui, slots):
         action = _slot_action(slot)
         when = f'{slot.get("TimeStart", "?")} {slot.get("EventName", "")}'.strip() if isinstance(slot, dict) else '?'
         if action == 'book':
-            lines.append(f'🟢 {when} · prenotabile')
+            lines.append(f'🟢 {when}: prenotabile')
             buttons.append(_button(f'🟢 Prenota {when}', 'gs:{}:{}:{}:{}'.format(
                 _pack_id(activity_id), compact, _pack_id(slot['AppointmentId']), sid)))
         elif action == 'waitlist_join':
-            lines.append(f'🔴 {when} · lista d’attesa')
+            lines.append(f'🔴 {when}: lista d’attesa')
             buttons.append(_button(f'⏳ Lista d’attesa {when}', 'gw:{}:{}:{}:{}'.format(
                 _pack_id(activity_id), compact, _pack_id(slot['AppointmentId']), sid)))
         else:
-            lines.append(f'⚪ {when} · non prenotabile')
+            lines.append(f'⚪ {when}: non prenotabile')
     title = f'📆 {WEEKDAYS[day.weekday()]} {day.strftime("%d/%m/%Y")}'
     text = title + '\n\n' + ('\n'.join(lines) if lines else 'Nessuno slot disponibile.')
     if any(b is None for b in buttons[:BUTTON_LIMIT]):
@@ -873,8 +877,7 @@ def _week_view(week):
                                f'fd:{timetable.GYM_ACTIVITY_ID}:{day:%Y%m%d}'))
     if not week['days']:
         lines.append('Nessuno slot nei prossimi giorni.')
-    lines.append('✅ libero · 🔴 pieno · 🎟️ prenotato')
-    lines.append('⏳ in lista · ⚪ non prenotabile')
+    lines += ['✅ libero', '🔴 pieno', '🎟️ prenotato', '⏳ in lista', '⚪ non prenotabile']
     lines.append('')
     lines.append('👇 Tocca un giorno per prenotare o metterti in lista d’attesa.')
     return '\n'.join(lines), _rows(buttons, 3) or None

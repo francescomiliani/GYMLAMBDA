@@ -387,7 +387,7 @@ nell'iscrizione SNS, quindi non finisce nel repo.
 | Variabile Lambda | `SNS_TOPIC_ARN` |
 | Permesso | `sns:Publish` sul topic, policy inline `PublishBookingNotifications` nel ruolo della Lambda |
 | Oggetto | `GymBooking: prenotazione confermata` (solo ASCII) |
-| Corpo | `🎉 Prenotazione confermata!` / `🏋️ SALA ATTREZZI` / `📅 2026-12-04 · ⏰ 08:00` (+ stato calendario e lista d'attesa) |
+| Corpo | `🎉 Prenotazione confermata!` / `🏋️ SALA ATTREZZI` / `📅 2026-12-04` / `⏰ 08:00` (+ stato calendario e lista d'attesa) |
 
 La funzione invia un avviso sia per le prenotazioni sia per le cancellazioni
 confermate. Se sono configurati `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID`, invia lo stesso

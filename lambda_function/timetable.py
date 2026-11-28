@@ -75,7 +75,7 @@ def format_week(gym_slots=None, courses=None, updated_at=None):
     for emoji, name, start, end in PERIODS:
         slots = [a for a, _ in slots_src if start <= a < end]
         if slots:
-            lines.append(f'{emoji} {name}: ' + ' · '.join(slots))
+            lines += ['', f'{emoji} {name}'] + [f'• {a}' for a in slots]
     lines += ['', '🧘 Sala corsi']
     for day, name in DAY_NAMES.items():
         lines += ['', f'📅 {name}']

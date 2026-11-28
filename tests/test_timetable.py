@@ -9,9 +9,9 @@ import timetable
 class TimetableTests(unittest.TestCase):
     def test_week_lists_gym_and_courses_from_the_photo(self):
         text = timetable.format_week()
-        self.assertIn('Mattina: 07:00 · 08:00', text)
-        self.assertIn('Pranzo: 12:30 · 13:30', text)
-        self.assertIn('Sera: 18:15 · 19:15', text)
+        self.assertIn('Mattina\n• 07:00\n• 08:00', text)
+        self.assertIn('Pranzo\n• 12:30\n• 13:30', text)
+        self.assertIn('Sera\n• 18:15\n• 19:15', text)
         self.assertIn('📅 Lunedì\n• 13:00 GAG\n• 18:30 Functional Training', text)
         self.assertIn('📅 Venerdì\n• 12:30 Cross Training\n• 13:30 Mobility\n• 18:30 Functional Training', text)
         self.assertNotIn('Sab', text)

@@ -122,7 +122,7 @@ def _format_card(head, item):
     course = item.get('description') or item.get('course') or 'SALA ATTREZZI'
     date = item.get('DateStart') or item.get('date') or ''
     clock = item.get('TimeStart') or item.get('time') or ''
-    return f'{head}\n\n🏋️ {course}\n📅 {date} · ⏰ {clock}'
+    return f'{head}\n\n🏋️ {course}\n📅 {date}\n⏰ {clock}'
 
 
 def _promotion_message(item, others, chat_id, now, cancelled=()):

@@ -30,7 +30,7 @@ def outcome_text(result):
     if course:
         details.append(f'🏋️ {course}')
     if date or clock:
-        details.append('📅 ' + ' · ⏰ '.join(part for part in (date, clock) if part))
+        details += [f'{e} {v}' for e, v in (('📅', date), ('⏰', clock)) if v]
     return head + ('\n\n' + '\n'.join(details) if details else '')
 
 

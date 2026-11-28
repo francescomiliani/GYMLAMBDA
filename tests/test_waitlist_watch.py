@@ -109,7 +109,7 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(result['promoted'], 1)
         text, keyboard = sent[0]
         self.assertIn("Sei passato da lista d'attesa a partecipante", text)
-        self.assertIn('📅 20/11/2026 · ⏰ 07:00', text)
+        self.assertIn('📅 20/11/2026\n⏰ 07:00', text)
         self.assertIn('altro impegno lo stesso giorno', text)
         data = [button['callback_data'] for row in keyboard for button in row]
         self.assertEqual(len(data), 2)

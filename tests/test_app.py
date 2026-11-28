@@ -173,7 +173,7 @@ class BookingTests(unittest.TestCase):
         self.assertEqual(published['TopicArn'], 'arn:aws:sns:eu-north-1:1:topic')
         self.assertTrue(published['Subject'].isascii())
         self.assertIn('🎉 Prenotazione confermata!', published['Message'])
-        self.assertIn('📅 2026-11-17 · ⏰ 07:00', published['Message'])
+        self.assertIn('📅 2026-11-17\n⏰ 07:00', published['Message'])
 
     def test_notification_failure_does_not_lose_the_booking(self):
         login, activity, booking = (MagicMock() for _ in range(3))
@@ -335,7 +335,7 @@ class WaitlistBookingTests(unittest.TestCase):
                                 'waitlist': {'time': '07:00', 'status': 'confirmed'}})
                     sent['only'] = post.call_args.kwargs['json']['text']
         self.assertIn("in lista d'attesa per le 07:00", sent['both'].lower())
-        self.assertIn("📅 2026-11-20 · ⏰ 08:00", sent['both'])
+        self.assertIn("📅 2026-11-20\n⏰ 08:00", sent['both'])
         self.assertIn("in lista d'attesa", sent['only'])
         self.assertNotIn('prenotazione confermata', sent['only'].lower())
 

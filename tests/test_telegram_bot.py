@@ -235,7 +235,7 @@ class TelegramBotTests(unittest.TestCase):
             'TimeDuration': '60 min', 'isOnWaitlist': True, 'isService': True,
             'canDelete': False, 'canDeleteFromWaitlist': True, 'canMoveToAttendants': True,
         }]})
-        for part in ('24/11/2026 · 18:30', '60 min', '⏳ In lista d’attesa', '🩺 Servizio',
+        for part in ('📅 24/11/2026\n⏰ 18:30', '60 min', '⏳ In lista d’attesa', '🩺 Servizio',
                      '🔒 Non cancellabile', '🚪 Uscita dalla lista consentita', '✅ Conferma dalla lista consentita'):
             self.assertIn(part, booking)
         self.assertNotIn('False', booking)
@@ -1082,7 +1082,7 @@ class WeekViewTests(unittest.TestCase):
         text, keyboard = telegram_bot._week_view(week)
         self.assertIn('📆 Lun 23/11\n🌅 ✅ 07:00   🎟️ 08:00\n🍽️ 🔴 12:30   ✅ 13:30\n🌙 ⚪ 18:15   ⚪ 19:15', text)
         self.assertIn('📆 Mer 25/11\n🌅 ⚪ 07:00', text)
-        self.assertIn('✅ libero · 🔴 pieno', text)
+        self.assertIn('✅ libero\n🔴 pieno', text)
         self.assertEqual([b['callback_data'] for row in keyboard for b in row],
                          ['fd:224715757956816031:20261123', 'fd:224715757956816031:20261125'])
 
@@ -1119,7 +1119,7 @@ class AutomationViewTests(unittest.TestCase):
         text, keyboard = telegram_bot._automation_view(self.DAILY, self.NOW, self.prefs('FRI'), lambda day: False)
         self.assertIn('ogni giorno alle 00:00', text)
         self.assertIn('Prossima: Ven 20/11 alle 00:00', text)
-        self.assertIn('Prenoterò Ven 27/11: 🌅 07:00 → 🌅 08:00', text)
+        self.assertIn('Prenoterò Ven 27/11, in ordine di preferenza:\n1. 🌅 07:00\n2. 🌅 08:00', text)
         self.assertEqual(self.callbacks(keyboard), ['auto:skip:20261127', 'auto:disable', 'auto:prefs'])
 
     def test_skipped_day_offers_resume_and_unlisted_day_does_not_book(self):
