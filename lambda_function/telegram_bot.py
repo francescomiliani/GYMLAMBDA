@@ -28,22 +28,34 @@ else:
     from ssm_config import get_secret
 
 
-HELP = ('📖 Cosa posso fare\n\n'
-        '🗓️ Vedere\n'
-        '• /disponibilita: slot liberi e pieni dei prossimi giorni\n'
-        '• /orari: orari della sala attrezzi e dei corsi (dal portale)\n'
-        '• /bookings: le tue prenotazioni\n'
-        '• /status: stato dell’automazione\n\n'
-        '⭐ Automazione (prenota da sola ogni giorno a mezzanotte, 7 giorni prima)\n'
-        '• /prefs: giorni e orari preferiti\n'
-        '   es. /prefs lun 07:00,08:00 (prima le 7, se è pieno le 8)\n'
-        '   es. /prefs ven 7 · /prefs mer off\n'
-        '• /skip 2026-11-25: salta un giorno · /skip off 2026-11-25: riprendi\n'
-        '• /waitlist: lista d’attesa automatica (se la prima scelta è piena) · /waitlist off o /waitlist on\n'
-        '• /automation: quando parte e cosa fa · /disable: sospendi\n\n'
-        '🔧 Avanzati: /activities, /schedule ID DATA, /book, /cancel ID, /waitlist_join, '
-        '/waitlist_leave ID, /waitlist_confirm ID, /calendar. '
-        'Per le azioni servono gli ID mostrati da /bookings, /activities e /schedule. L’attivazione è bloccata.')
+HELP = (
+    '📖 Cosa posso fare\n\n'
+    '🗓️ Vedere\n'
+    '• /disponibilita: slot dei prossimi giorni\n'
+    '• /orari: sala attrezzi e corsi (dal portale)\n'
+    '• /bookings: le tue prenotazioni\n'
+    '• /status: stato del bot e dell’automazione\n\n'
+    '⭐ Automazione\n'
+    '(prenota ogni giorno a 00:00, 7 giorni prima)\n'
+    '• /prefs: vedi o imposta gli orari preferiti\n'
+    '  es. /prefs lun 07:00,08:00\n'
+    '  es. /prefs ven 7\n'
+    '  es. /prefs mer off\n'
+    '• /skip DATA: salta un giorno (es. /skip 2026-11-25)\n'
+    '• /skip off DATA: riprendi un giorno\n'
+    '• /waitlist: lista d’attesa automatica\n'
+    '  /waitlist on  |  /waitlist off\n'
+    '• /automation: prossima esecuzione\n'
+    '• /disable: sospendi l’automazione\n\n'
+    '🔧 Comandi avanzati\n'
+    '• /activities\n'
+    '• /schedule ID DATA\n'
+    '• /book · /cancel ID\n'
+    '• /waitlist_join · /waitlist_leave ID · /waitlist_confirm ID\n'
+    '• /calendar\n\n'
+    'ℹ️ Per le azioni servono gli ID mostrati da /bookings, /activities e /schedule.\n'
+    'L’attivazione è bloccata.'
+)
 MUTATIONS = {'book', 'cancel', 'waitlist_join', 'waitlist_leave', 'waitlist_confirm'}
 MAX_BODY_BYTES = 64 * 1024
 
@@ -104,10 +116,26 @@ def _send_document(token, chat_id, filename, content, caption):
         raise TelegramError('Telegram request failed') from None
 
 
+def _split_chunks(text, limit):
+    if not text:
+        return []
+    chunks, offset, total = [], 0, len(text)
+    while offset < total:
+        if total - offset <= limit:
+            chunks.append(text[offset:])
+            break
+        cut = text.rfind('\n', offset + limit // 2, offset + limit)
+        end = cut + 1 if cut != -1 else offset + limit
+        chunks.append(text[offset:end])
+        offset = end
+    return chunks
+
+
 def _send(token, chat_id, text, keyboard=None):
-    for offset in range(0, len(text), 1000):
-        payload = {'chat_id': chat_id, 'text': text[offset:offset + 1000]}
-        if keyboard and offset + 1000 >= len(text):
+    chunks = _split_chunks(text, 1000)
+    for index, chunk in enumerate(chunks):
+        payload = {'chat_id': chat_id, 'text': chunk}
+        if keyboard and index == len(chunks) - 1:
             payload['reply_markup'] = {'inline_keyboard': keyboard}
         _telegram(token, 'sendMessage', payload)
 
@@ -301,28 +329,33 @@ def _waitlist_toggle(parts, token, chat_id, owner, update_id):
     if len(parts) == 1:
         on = _waitlist_enabled(_store())
         _send(token, chat_id, '⏳ Lista d’attesa automatica: ' + ('🟢 attiva' if on else '⏸️ spenta')
-              + '\nSe la prima scelta è piena, prenoto il ripiego libero ed entro anche in lista sulla prima scelta.'
-              + '\n✏️ Cambia: /waitlist ' + ('off' if on else 'on'))
+              + '\n\nSe la prima scelta è piena, prenoto il ripiego libero ed entro anche in lista sulla prima scelta.'
+              + '\n\n✏️ Cambia: /waitlist ' + ('off' if on else 'on'))
         return
     if len(parts) != 2 or parts[1].lower() not in ('on', 'off'):
-        raise ValueError('Uso: /waitlist on oppure /waitlist off. ')
+        raise ValueError('Uso: /waitlist on\nOppure: /waitlist off')
     _confirm(token, chat_id, owner, {'action': 'waitlist_auto', 'enabled': parts[1].lower() == 'on'}, update_id)
 
 
 def _prefs_or_skip(command, parts, token, chat_id, owner, update_id):
     if command == '/prefs':
         if len(parts) == 1:
-            _send(token, chat_id, '⭐ Preferenze (giorno della lezione, prima scelta a sinistra):'
-                  + ' ' + timetable.format_prefs(_store().get_state('prefs'))
-                  + '\n\n✏️ Cambia: /prefs lun 07:00,08:00 · togli un giorno: /prefs lun off')
+            _send(token, chat_id, '⭐ Preferenze di prenotazione\n'
+                  '(giorno della lezione, prima scelta a sinistra)\n\n'
+                  + timetable.format_prefs(_store().get_state('prefs'))
+                  + '\n\n✏️ Modifica: /prefs lun 07:00,08:00\n'
+                  + '🗑️ Rimuovi giorno: /prefs lun off')
             return
         if len(parts) != 3:
-            raise ValueError('Uso: /prefs GIORNO ORARI. Esempi: /prefs lun 07:00,12:30 (prima le 7, se pieno le 12:30) · /prefs ven 8 · /prefs mer off. ')
+            raise ValueError('Uso: /prefs GIORNO ORARI\nEsempi:\n'
+                             '• /prefs lun 07:00,12:30 (prima le 7, se pieno le 12:30)\n'
+                             '• /prefs ven 8\n'
+                             '• /prefs mer off')
         payload = {'action': 'prefs', 'day': timetable.parse_day(parts[1]), 'times': timetable.parse_times(parts[2])}
     else:
         skipped = not (len(parts) == 3 and parts[1] == 'off')
         if len(parts) != (2 if skipped else 3):
-            raise ValueError('Uso: /skip YYYY-MM-DD oppure /skip off YYYY-MM-DD. ')
+            raise ValueError('Uso: /skip YYYY-MM-DD\nOppure: /skip off YYYY-MM-DD')
         date = require_date(parts[-1])
         if datetime.date.fromisoformat(date) < _today():
             raise ValueError('Data nel passato')
@@ -376,7 +409,7 @@ def _next_run(snapshot, now):
 def _automation_view(snapshot, now, prefs, is_skipped, prefs_known=True):
     """Text and buttons for /automation: state, when it runs, what it will book next, one-tap actions."""
     active = snapshot.get('State') == 'ENABLED'
-    lines = [f'⚙️ Automazione: {"🟢 attiva" if active else "⏸️ sospesa"}',
+    lines = [f'⚙️ Automazione: {"🟢 attiva" if active else "⏸️ sospesa"}', '',
              f'⏰ Parte {describe_schedule(snapshot)} (ora di Roma)']
     buttons = []
     run = _next_run_at(snapshot, now)
@@ -388,7 +421,7 @@ def _automation_view(snapshot, now, prefs, is_skipped, prefs_known=True):
         if not prefs_known:
             lines.append('❔ Preferenze non leggibili in questo momento.')
         elif prefs is None:
-            lines.append('📌 Nessuna preferenza salvata: userò l’orario predefinito. Impostale con /prefs.')
+            lines.append('📌 Nessuna preferenza salvata: userò l’orario predefinito.\n✏️ Impostale con /prefs.')
         elif is_skipped(target):
             lines.append(f'⏭️ {label} è saltato: non prenoto.')
             buttons.append(_button(f'▶️ Riprendi {label}', f'auto:resume:{target:%Y%m%d}'))
@@ -404,7 +437,11 @@ def _automation_view(snapshot, now, prefs, is_skipped, prefs_known=True):
     if active:
         buttons.append(_button('⏸️ Sospendi', 'auto:disable'))
     buttons.append(_button('⭐ Preferenze', 'auto:prefs'))
-    lines.append(f'🧾 Tecnico: {snapshot.get("State")} · {snapshot.get("ScheduleExpression")}')
+    expr = snapshot.get('ScheduleExpression')
+    lines.append('')
+    lines.append(f'🧾 Tecnico: {snapshot.get("State")}')
+    if expr:
+        lines.append(str(expr))
     return '\n'.join(lines), _rows(buttons, 2)
 
 
@@ -438,50 +475,60 @@ def _automation_callback(data, update, callback, token, owner):
 def _status_text(token):
     """Read-only health summary; each section fails independently so the rest stays visible."""
     now = datetime.datetime.now(ZoneInfo(TIMEZONE))
-    lines = ['📡 Stato del bot']
+    blocks = ['📡 Stato del bot']
 
     def section(label, producer):
         try:
-            lines.append(f'{label}: {producer()}')
+            body = producer()
         except Exception:
-            lines.append(f'{label}: non disponibile')
+            body = '• non disponibile'
+        blocks.append(f'{label}\n{body}')
 
     def schedule():
         snapshot = _scheduler().get_schedule()
         state = '🟢 attiva' if snapshot.get('State') == 'ENABLED' else '⏸️ sospesa'
-        return (f'{state}, {describe_schedule(snapshot)}, '
-                f'prossima esecuzione {_next_run(snapshot, now)}')
+        return '\n'.join([
+            f'• Stato: {state}',
+            f'• Quando: {describe_schedule(snapshot)}',
+            f'• Prossima: {_next_run(snapshot, now)}',
+        ])
+
+    def prefs():
+        text = timetable.format_prefs(_store().get_state('prefs'))
+        if text.startswith('• ') or '\n' in text:
+            return text
+        return f'• {text}'
 
     def webhook():
         info = _telegram(token, 'getWebhookInfo', {})
         if not info.get('url'):
-            return 'polling locale (nessun webhook)'
-        text = f'{info.get("pending_update_count", 0)} update in coda'
+            return '• polling locale (nessun webhook)'
+        items = [f'• {info.get("pending_update_count", 0)} update in coda']
         if info.get('last_error_message'):
             when = datetime.datetime.fromtimestamp(info.get('last_error_date', 0), ZoneInfo(TIMEZONE))
-            text += f'; ultimo errore {when:%d/%m %H:%M}: {info["last_error_message"]}'
-        return text
+            items.append(f'• Ultimo errore ({when:%d/%m %H:%M}): {info["last_error_message"]}')
+        return '\n'.join(items)
 
     def last_run():
         item = _store().get_state('last_run')
         if not item:
-            return 'nessuna esecuzione registrata'
+            return '• nessuna esecuzione registrata'
         badge = {'completed': '✅ completata', 'uncertain': '⚠️ incerta', 'skipped': '⏭️ saltata'}.get(
             item.get('status'), item.get('status'))
-        return f'{item["at"]} {badge} (lezione {item["date"]})'
+        return f'• {item["at"]} · {badge}\n• Lezione: {item["date"]}'
 
     def skips():
         found = [(now.date() + datetime.timedelta(days=n)).isoformat() for n in range(15)]
         found = [d for d in found if (_store().get_state('skip#' + d) or {}).get('skipped')]
-        return ', '.join(found) or 'nessuna'
+        return '\n'.join(f'• {d}' for d in found) if found else '• nessuna'
 
     section('⚙️ Automazione', schedule)
-    section('⭐ Preferenze', lambda: timetable.format_prefs(_store().get_state('prefs')))
-    section('⏳ Lista d’attesa automatica', lambda: '🟢 attiva' if _waitlist_enabled(_store()) else '⏸️ spenta')
+    section('⭐ Preferenze', prefs)
+    section('⏳ Lista d’attesa automatica', lambda: '• ' + ('🟢 attiva' if _waitlist_enabled(_store()) else '⏸️ spenta'))
     section('🕘 Ultima esecuzione', last_run)
     section('⏭️ Date saltate (prossimi 14 giorni)', skips)
     section('🔌 Telegram', webhook)
-    return '\n'.join(lines)
+    return '\n\n'.join(blocks)
 
 
 def _confirm(token, chat_id, owner, payload, update_id, store=None, summary=None, expires_at=None):
@@ -503,6 +550,8 @@ def _confirmation_message(owner, payload, update_id, store=None, summary=None, e
               'day': '📆 Giorno', 'times': '⏰ Orari in ordine di priorità', 'enabled': '⚡ Attiva'}
 
     def value(key):
+        if key == 'day':
+            return timetable.DAY_NAMES.get(payload[key], payload[key])
         if isinstance(payload[key], bool):
             return 'sì' if payload[key] else 'no'
         if isinstance(payload[key], list):
@@ -511,13 +560,16 @@ def _confirmation_message(owner, payload, update_id, store=None, summary=None, e
 
     details = '\n'.join(f'{label}: {value(key)}' for key, label in labels.items() if key in payload)
     if payload['action'] == 'skip':
-        details += '\n👉 Effetto: ' + ('non prenotare questa data' if payload['skipped'] else 'riprendi a prenotare questa data')
+        details += ('\n' if details else '') + '👉 Effetto: ' + ('non prenotare questa data' if payload['skipped'] else 'riprendi a prenotare questa data')
     if payload['action'] == 'waitlist_auto':
-        details += '\n👉 Effetto: ' + ('se la prima scelta è piena entro anche in lista d’attesa' if payload['enabled'] else 'nessuna lista d’attesa automatica')
+        details += ('\n' if details else '') + '👉 Effetto: ' + ('se la prima scelta è piena entro anche in lista d’attesa' if payload['enabled'] else 'nessuna lista d’attesa automatica')
     if summary:
-        details = summary + '\n' + details
-    return ('🤔 Confermi: ' + names[payload['action']] + '?\n' + details +
-            '\n⚠️ Verifica le conseguenze prima di procedere.',
+        details = summary + ('\n' + details if details else '')
+    parts = ['🤔 Confermi: ' + names[payload['action']] + '?']
+    if details:
+        parts.append(details)
+    parts.append('⚠️ Verifica le conseguenze prima di procedere.')
+    return ('\n\n'.join(parts),
             [[{'text': '✅ Conferma', 'callback_data': confirmation},
               {'text': '❌ Annulla', 'callback_data': 'cancel:' + confirmation}]])
 
@@ -762,21 +814,21 @@ def _day_view(ui, slots):
         action = _slot_action(slot)
         when = f'{slot.get("TimeStart", "?")} {slot.get("EventName", "")}'.strip() if isinstance(slot, dict) else '?'
         if action == 'book':
-            lines.append(f'🟢 {when}: prenotabile')
+            lines.append(f'🟢 {when} · prenotabile')
             buttons.append(_button(f'🟢 Prenota {when}', 'gs:{}:{}:{}:{}'.format(
                 _pack_id(activity_id), compact, _pack_id(slot['AppointmentId']), sid)))
         elif action == 'waitlist_join':
-            lines.append(f'🔴 {when}: completa, lista d’attesa disponibile')
+            lines.append(f'🔴 {when} · lista d’attesa')
             buttons.append(_button(f'⏳ Lista d’attesa {when}', 'gw:{}:{}:{}:{}'.format(
                 _pack_id(activity_id), compact, _pack_id(slot['AppointmentId']), sid)))
         else:
-            lines.append(f'⚪ {when}: non prenotabile')
+            lines.append(f'⚪ {when} · non prenotabile')
     title = f'📆 {WEEKDAYS[day.weekday()]} {day.strftime("%d/%m/%Y")}'
-    text = title + (':\n' + '\n'.join(lines) if lines else ': nessuno slot.')
+    text = title + '\n\n' + ('\n'.join(lines) if lines else 'Nessuno slot disponibile.')
     if any(b is None for b in buttons[:BUTTON_LIMIT]):
-        text += '\nℹ️ Alcuni identificativi sono troppo lunghi per un pulsante: usa /book o /waitlist_join.'
+        text += '\n\nℹ️ Alcuni identificativi sono troppo lunghi per un pulsante: usa /book o /waitlist_join.'
     elif len([b for b in buttons if b]) > BUTTON_LIMIT:
-        text += f'\nℹ️ Mostrati solo i primi {BUTTON_LIMIT} pulsanti.'
+        text += f'\n\nℹ️ Mostrati solo i primi {BUTTON_LIMIT} pulsanti.'
     return text, _rows(buttons[:BUTTON_LIMIT]) + [[{'text': '⬅️ Indietro', 'callback_data': 'fa:' + activity_id}]]
 
 
@@ -820,7 +872,9 @@ def _week_view(week):
                                f'fd:{timetable.GYM_ACTIVITY_ID}:{day:%Y%m%d}'))
     if not week['days']:
         lines.append('Nessuno slot nei prossimi giorni.')
-    lines.append('✅ libero · 🔴 pieno · 🎟️ prenotato · ⏳ in lista · ⚪ non prenotabile')
+    lines.append('✅ libero · 🔴 pieno · 🎟️ prenotato')
+    lines.append('⏳ in lista · ⚪ non prenotabile')
+    lines.append('')
     lines.append('👇 Tocca un giorno per prenotare o metterti in lista d’attesa.')
     return '\n'.join(lines), _rows(buttons, 3) or None
 
@@ -885,14 +939,14 @@ def calendar_view(items, store=None, now=None):
     if outcome['channel'] == 'empty':
         return '📅 Nessun impegno futuro da mettere in calendario.', None
     if outcome['channel'] == 'google':
-        return (f"📅 {outcome['count']} impegni scritti su Google Calendar. "
-                'Promemoria 12 ore prima e 1 ora prima.', None)
+        return (f"📅 {outcome['count']} impegni scritti su Google Calendar.\n"
+                '🔔 Promemoria: 12 ore prima e 1 ora prima.', None)
     if outcome.get('count'):
-        text = f"📅 Scritti {outcome['count']} impegni su Google Calendar. Gli altri sono nel file. "
+        text = f"📅 Scritti {outcome['count']} impegni su Google Calendar.\nGli altri sono nel file."
     elif outcome.get('reason') == 'failed':
-        text = '📅 Google Calendar non ha accettato la scrittura. '
+        text = '📅 Google Calendar non ha accettato la scrittura.'
     else:
-        text = '📅 Google Calendar non è configurato. '
+        text = '📅 Google Calendar non è configurato.'
     return text + calendar_ics.IMPORT_NOTE, outcome.get('ics')
 
 
@@ -1124,12 +1178,15 @@ def lambda_handler(event, context):
     except ValueError as exc:
         # I messaggi interni ("Invalid …") restano generici; gli altri sono per l'utente.
         detail = str(exc).strip()
-        usage = detail.rstrip('. ') + '. ' if detail and not detail.startswith('Invalid') else ''
-        _notify_failure(token, chat['id'], '⚠️ Richiesta non valida o scaduta. ' + usage + 'Riprova da /start.')
+        parts = ['⚠️ Richiesta non valida o scaduta.']
+        if detail and not detail.startswith('Invalid'):
+            parts.append(detail if detail.endswith('.') else detail + '.')
+        parts.append('Riprova da /start.')
+        _notify_failure(token, chat['id'], '\n\n'.join(parts))
     except StoreConflict:
-        _notify_failure(token, chat['id'], '⚠️ Richiesta non valida o scaduta. Riprova da /start.')
+        _notify_failure(token, chat['id'], '⚠️ Richiesta non valida o scaduta.\n\nRiprova da /start.')
     except Exception:
-        _notify_failure(token, chat['id'], '⚠️ Errore temporaneo, nessun tentativo automatico. '
+        _notify_failure(token, chat['id'], '⚠️ Errore temporaneo, nessun tentativo automatico.\n\n'
                         'Riprova; se era una modifica verifica prima gli impegni con /bookings.')
     return {'statusCode': 200, 'body': 'OK'}
 

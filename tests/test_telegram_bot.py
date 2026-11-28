@@ -480,9 +480,14 @@ class TelegramBotTests(unittest.TestCase):
             self.message['text'] = '/status'
             self.assertEqual(self.invoke(), 200)
         text = self.post.call_args_list[-1].kwargs['json']['text']
-        for expected in ('🟢 attiva, ogni lunedì, mercoledì, venerdì alle 07:00, prossima esecuzione', 'Lunedì: 🌅 07:00 → 🍽️ 12:30',
-                         '16/11 07:00 ✅ completata', '⏳ Lista d’attesa automatica: 🟢 attiva',
-                         '4 update in coda', '400 Bad Request'):
+        for expected in (
+            '⚙️ Automazione\n• Stato: 🟢 attiva\n• Quando: ogni lunedì, mercoledì, venerdì alle 07:00\n• Prossima:',
+            '• Lunedì: 🌅 07:00 → 🍽️ 12:30',
+            '• 16/11 07:00 · ✅ completata\n• Lezione: 2026-11-23',
+            '⏳ Lista d’attesa automatica\n• 🟢 attiva',
+            '• 4 update in coda',
+            '400 Bad Request',
+        ):
             self.assertIn(expected, text)
 
     def test_status_sections_fail_independently(self):
@@ -492,8 +497,8 @@ class TelegramBotTests(unittest.TestCase):
             self.message['text'] = '/status'
             self.assertEqual(self.invoke(), 200)
         text = self.last()['text']
-        self.assertIn('Automazione: non disponibile', text)
-        self.assertIn('Preferenze: non disponibile', text)
+        self.assertIn('⚙️ Automazione\n• non disponibile', text)
+        self.assertIn('⭐ Preferenze\n• non disponibile', text)
         self.assertIn('polling locale', text)
 
     def test_next_run_from_cron_and_local_fields(self):
@@ -586,10 +591,17 @@ class TelegramBotTests(unittest.TestCase):
     def test_usage_hint_is_separated_from_the_retry_text(self):
         self.message['text'] = '/schedule 12'
         self.assertEqual(self.invoke(), 200)
-        self.assertEqual(self.last()['text'], '⚠️ Richiesta non valida o scaduta. Uso: /schedule ID DATA. Riprova da /start.')
+        self.assertEqual(self.last()['text'], '⚠️ Richiesta non valida o scaduta.\n\nUso: /schedule ID DATA.\n\nRiprova da /start.')
         self.message['text'] = '/prefs MON'
         self.assertEqual(self.invoke(), 200)
-        self.assertIn('/prefs mer off. Riprova', self.last()['text'])
+        self.assertIn('/prefs mer off.\n\nRiprova', self.last()['text'])
+
+    def test_help_fits_one_message_and_split_chunks_prefers_newlines(self):
+        self.assertLess(len(telegram_bot.HELP), 1000)
+        text = ('a' * 700) + '\n' + ('b' * 700)
+        chunks = telegram_bot._split_chunks(text, 1000)
+        self.assertEqual(chunks, [('a' * 700) + '\n', 'b' * 700])
+        self.assertEqual(''.join(chunks), text)
 
     def test_malformed_authenticated_update_never_blocks_telegram_queue(self):
         self.message['text'] = '/schedule 12'

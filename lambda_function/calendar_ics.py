@@ -89,7 +89,8 @@ def vevent(item, now):
     ])
 
 
-IMPORT_NOTE = ('\n⚠️ Importa il file in Google Calendar. Un secondo import può creare un duplicato; '
+IMPORT_NOTE = ('\n\n⚠️ Importa il file in Google Calendar.\n'
+               'Un secondo import può creare un duplicato; '
                'una cancellazione sul portale non rimuove un evento importato da file.')
 
 

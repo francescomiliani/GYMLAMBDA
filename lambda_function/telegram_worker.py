@@ -20,16 +20,18 @@ else:
 def outcome_text(result):
     status = result.get('status') if isinstance(result, dict) else None
     emoji, label = {'confirmed': ('✅', 'confermato'), 'rejected': ('🚫', 'rifiutato')}.get(status, ('⚠️', 'incerto'))
-    lines = [f'{emoji} Esito operazione: {label}']
-    if isinstance(result, dict):
-        course = result.get('course') or result.get('description')
-        date = result.get('date') or result.get('DateStart')
-        clock = result.get('time') or result.get('TimeStart')
-        if course:
-            lines.append(f'🏋️ {course}')
-        if date or clock:
-            lines.append('📅 ' + ' · ⏰ '.join(part for part in (date, clock) if part))
-    return '\n'.join(lines)
+    head = f'{emoji} Esito operazione: {label}'
+    if not isinstance(result, dict):
+        return head
+    details = []
+    course = result.get('course') or result.get('description')
+    date = result.get('date') or result.get('DateStart')
+    clock = result.get('time') or result.get('TimeStart')
+    if course:
+        details.append(f'🏋️ {course}')
+    if date or clock:
+        details.append('📅 ' + ' · ⏰ '.join(part for part in (date, clock) if part))
+    return head + ('\n\n' + '\n'.join(details) if details else '')
 
 
 def _end_time(start_clock, duration):
@@ -236,9 +238,14 @@ def lambda_handler(event, context):
             document = None
             status = 'error'
         try:
-            for start in range(0, len(text), 4000):
-                message = {'chat_id': chat_id, 'text': text[start:start + 4000]}
-                if keyboard and start + 4000 >= len(text):
+            if __package__:
+                from . import telegram_bot
+            else:
+                import telegram_bot
+            chunks = telegram_bot._split_chunks(text, 4000)
+            for index, chunk in enumerate(chunks):
+                message = {'chat_id': chat_id, 'text': chunk}
+                if keyboard and index == len(chunks) - 1:
                     message['reply_markup'] = {'inline_keyboard': keyboard}
                 response = requests.post(f'https://api.telegram.org/bot{token}/sendMessage',
                                          json=message, timeout=15)
@@ -277,7 +284,7 @@ def lambda_handler(event, context):
     if token and chat_id:
         try:
             note = _calendar_after_job(result, store, token, chat_id)
-            text = outcome_text(result) + (('\n' + note) if note else '')
+            text = outcome_text(result) + (('\n\n' + note) if note else '')
             response = requests.post(f'https://api.telegram.org/bot{token}/sendMessage',
                                      json={'chat_id': chat_id, 'text': text}, timeout=15)
             response.raise_for_status()

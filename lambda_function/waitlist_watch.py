@@ -122,33 +122,36 @@ def _format_card(head, item):
     course = item.get('description') or item.get('course') or 'SALA ATTREZZI'
     date = item.get('DateStart') or item.get('date') or ''
     clock = item.get('TimeStart') or item.get('time') or ''
-    return f'{head}\n🏋️ {course}\n📅 {date} · ⏰ {clock}'
+    return f'{head}\n\n🏋️ {course}\n📅 {date} · ⏰ {clock}'
 
 
 def _promotion_message(item, others, chat_id, now, cancelled=()):
-    lines = [_format_card("🎉 Sei passato da lista d'attesa a partecipante!", item)]
+    sections = [_format_card("🎉 Sei passato da lista d'attesa a partecipante!", item)]
+    cancel_lines = []
     for entry in cancelled:
         target = entry['item']
         t_clock = target.get('TimeStart') or target.get('id')
         if entry['status'] == 'confirmed':
             cal_note = (' (rimosso anche da Google Calendar)' if entry.get('calendar') == 'deleted'
                         else ' (⚠️ evento Google Calendar da verificare)' if entry.get('calendar') == 'failed' else '')
-            lines.append(f'🗑️ Ripiego delle {t_clock} cancellato automaticamente{cal_note}.')
+            cancel_lines.append(f'🗑️ Ripiego delle {t_clock} cancellato automaticamente{cal_note}.')
         elif entry['status'] == 'rejected':
-            lines.append(f'🚫 Cancellazione automatica del ripiego delle {t_clock} rifiutata dal portale.')
+            cancel_lines.append(f'🚫 Cancellazione automatica del ripiego delle {t_clock} rifiutata dal portale.')
         else:
-            lines.append(f'⚠️ Cancellazione automatica del ripiego delle {t_clock} con esito incerto: verifica gli impegni.')
+            cancel_lines.append(f'⚠️ Cancellazione automatica del ripiego delle {t_clock} con esito incerto: verifica gli impegni.')
+    if cancel_lines:
+        sections.append('\n'.join(cancel_lines))
     keyboard = None
     if others:
-        lines.append('⚠️ Hai un altro impegno lo stesso giorno: '
-                     + ', '.join(telegram_bot._booking_summary(other) for other in others)
-                     + '. Se non puoi frequentare entrambe, cancellane una: il posto serve ai colleghi in lista.')
+        other_lines = '\n'.join(f'• {telegram_bot._booking_summary(other)}' for other in others)
+        sections.append('⚠️ Hai un altro impegno lo stesso giorno:\n' + other_lines)
+        sections.append('Se non puoi frequentare entrambe, cancellane una: il posto serve ai colleghi in lista.')
         keyboard = _cancel_buttons([item, *others], chat_id, now) or None
-    return '\n'.join(lines), keyboard
+    return '\n\n'.join(sections), keyboard
 
 
 def _offer_message(item, chat_id, now):
-    text = _format_card('📣 Si è liberato un posto!', item) + '\nConfermi dalla lista?'
+    text = _format_card('📣 Si è liberato un posto!', item) + '\n\nConfermi dalla lista?'
     booking_id = item.get('id')
     sid = telegram_bot._screen_id(chat_id, int(now.timestamp()))
     button = telegram_bot._button('✅ Conferma da lista', f'bm:{booking_id}:{sid}')

@@ -9,12 +9,14 @@ import timetable
 class TimetableTests(unittest.TestCase):
     def test_week_lists_gym_and_courses_from_the_photo(self):
         text = timetable.format_week()
-        self.assertIn('Mattina: 07:00  ·  08:00', text)
-        self.assertIn('Pranzo: 12:30  ·  13:30', text)
-        self.assertIn('Sera: 18:15  ·  19:15', text)
-        self.assertIn('Lun: 13:00 GAG  ·  18:30 Functional Training', text)
-        self.assertIn('Ven: 12:30 Cross Training  ·  13:30 Mobility  ·  18:30 Functional Training', text)
+        self.assertIn('Mattina: 07:00 · 08:00', text)
+        self.assertIn('Pranzo: 12:30 · 13:30', text)
+        self.assertIn('Sera: 18:15 · 19:15', text)
+        self.assertIn('📅 Lunedì\n• 13:00 GAG\n• 18:30 Functional Training', text)
+        self.assertIn('📅 Venerdì\n• 12:30 Cross Training\n• 13:30 Mobility\n• 18:30 Functional Training', text)
         self.assertNotIn('Sab', text)
+        courses_section = text.split('🧘 Sala corsi', 1)[1]
+        self.assertTrue(all('·' not in line for line in courses_section.splitlines()))
 
     def test_live_timetable_formatting_and_helpers(self):
         self.assertEqual(timetable.parse_description_days('Mercoledì, Giovedì e Venerdì'), ('WED', 'THU', 'FRI'))
@@ -28,8 +30,8 @@ class TimetableTests(unittest.TestCase):
             updated_at='27/11/2026 12:00',
         )
         self.assertIn('Aggiornato dal portale il 27/11/2026 12:00', live)
-        self.assertIn('• Ven: 13:30 Mobility', live)
-        self.assertIn('• Mar: nessun corso', live)
+        self.assertIn('📅 Venerdì\n• 13:30 Mobility', live)
+        self.assertIn('📅 Martedì\n• Nessun corso', live)
 
     def test_parse_times_keeps_priority_order_and_rejects_unknown_slots(self):
         self.assertEqual(timetable.parse_times('12:30,07:00'), ['12:30', '07:00'])
@@ -70,7 +72,7 @@ class TimetableTests(unittest.TestCase):
             for start, end, title in items:
                 self.assertLess(start, end)
                 self.assertTrue(title)
-        self.assertLess(len(timetable.format_week()), 1500)  # un solo messaggio Telegram
+        self.assertLess(len(timetable.format_week()), 1000)  # un solo messaggio Telegram
 
     def test_input_variants(self):
         self.assertEqual(timetable.parse_times('OFF'), [])
@@ -89,9 +91,13 @@ class TimetableTests(unittest.TestCase):
     def test_format_prefs(self):
         self.assertIn('orario predefinito', timetable.format_prefs(None))
         self.assertIn('non prenota', timetable.format_prefs({}))
-        prefs = timetable.set_day(timetable.set_day(None, 'WED', ['18:15']), 'MON', ['07:00', '12:30'])
-        self.assertEqual(timetable.format_prefs(prefs),
-                         '\n• Lunedì: 🌅 07:00 → 🍽️ 12:30 (se pieno, passa al successivo)\n• Mercoledì: 🌙 18:15')
+        single = timetable.set_day(None, 'WED', ['18:15'])
+        self.assertEqual(timetable.format_prefs(single), '• Mercoledì: 🌙 18:15')
+        prefs = timetable.set_day(single, 'MON', ['07:00', '12:30'])
+        self.assertEqual(
+            timetable.format_prefs(prefs),
+            '• Lunedì: 🌅 07:00 → 🍽️ 12:30\n• Mercoledì: 🌙 18:15\nℹ️ Se il primo orario è pieno, passo al successivo.',
+        )
 
 
 if __name__ == '__main__':

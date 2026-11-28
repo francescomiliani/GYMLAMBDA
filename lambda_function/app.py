@@ -140,18 +140,18 @@ def notify(result, action='book'):
         label = "in lista d'attesa"
         suffix, ics = '', None
         head = "⏳ Sei in lista d'attesa!"
-        tail = '\nDita incrociate 🤞🍀'
+        notes = ['Dita incrociate 🤞🍀']
     else:
         suffix, ics = _calendar_side(result, action)
         head = '🗑️ Cancellazione confermata' if action == 'cancel' else '🎉 Prenotazione confermata!'
-        tail = ''
-    message = f'{head}\n🏋️ {course}\n📅 {date} · ⏰ {clock}{tail}{suffix}'
+        notes = [suffix.strip()] if suffix and suffix.strip() else []
     wait = result.get('waitlist')
     if action == 'book' and not waitlisted and isinstance(wait, dict):
-        message += {
-            'confirmed': f"\n⏳ In lista d'attesa per le {wait.get('time')}: ti avviso se si libera un posto.",
-            'rejected': f"\n🚫 Lista d'attesa per le {wait.get('time')} non riuscita.",
-        }.get(wait.get('status'), f"\n⚠️ Lista d'attesa per le {wait.get('time')} con esito incerto: verifica gli impegni.")
+        notes.append({
+            'confirmed': f"⏳ In lista d'attesa per le {wait.get('time')}: ti avviso se si libera un posto.",
+            'rejected': f"🚫 Lista d'attesa per le {wait.get('time')} non riuscita.",
+        }.get(wait.get('status'), f"⚠️ Lista d'attesa per le {wait.get('time')} con esito incerto: verifica gli impegni."))
+    message = '\n\n'.join([head, f'🏋️ {course}\n📅 {date} · ⏰ {clock}', *notes])
     notifications = {}
     topic = os.environ.get('SNS_TOPIC_ARN')
     if topic:

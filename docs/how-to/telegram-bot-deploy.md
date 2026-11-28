@@ -3,7 +3,7 @@ title: Deploy the Telegram bot
 type: how-to
 status: canonical
 owner: gymbooking
-last-verified: 2026-11-27
+last-verified: 2026-11-28
 relevant-code:
   - infra/terraform/lambda_bot.tf
   - scripts/build_bot_package.py
@@ -62,7 +62,7 @@ dell'utente, `apply`. Confrontare `CodeSize` delle Lambda prima e dopo. Non impo
 - POST senza secret alla URL: 403. GET: 405.
 - Su Telegram: `/start`, poi `/bookings`, `/automation`, `/orari` e `/status` (sola lettura). Dopo un deploy controllare con `getWebhookInfo` che `pending_update_count` sia 0 e che non ci sia un `last_error` recente.
 - Log in CloudWatch `/aws/lambda/gymbot-telegram-*`.
-- Schedule `gym-booking-mwf-0700`: `ENABLED`, `cron(0 0 ? * MON,TUE,WED,THU,FRI,SAT,SUN *)`, `Europe/Rome`, target la versione 5 del guard, retry 0.
+- Schedule `gym-booking-mwf-0700`: `ENABLED`, `cron(0 0 ? * MON,TUE,WED,THU,FRI,SAT,SUN *)`, `Europe/Rome`, target la versione 6 del guard, retry 0.
 
 ## Rollback
 
@@ -76,7 +76,7 @@ La Lambda legacy non viene toccata. Dal 2026-11-12 la schedule punta al guard (v
 
 La schedule `gym-booking-mwf-0700` dal 2026-11-12 invoca `scheduled_guard`
 invece della Lambda legacy `GymBooking-personale`. Dal 2026-11-27 è `ENABLED`,
-`cron(0 0 ? * MON,TUE,WED,THU,FRI,SAT,SUN *)` in `Europe/Rome`, target la versione 5 del guard:
+`cron(0 0 ? * MON,TUE,WED,THU,FRI,SAT,SUN *)` in `Europe/Rome`, target la versione 6 del guard:
 
 - Payload `{"schedule_arn": <arn>, "scheduled_time": "<aws.scheduler.scheduled-time>"}`.
 - Retry 0, `MaximumEventAgeInSeconds` 60 (prima 185 retry / 86400 s).
@@ -84,7 +84,7 @@ invece della Lambda legacy `GymBooking-personale`. Dal 2026-11-27 è `ENABLED`,
 - Ruolo scheduler: aggiunta la policy inline `InvokeGymBookingGuard`; la vecchia
   `InvokeGymBooking` e' stata lasciata come backup per il rollback.
 - La Lambda legacy resta deployata e invocabile direttamente.
-- La schedule su AWS usa `cron(0 0 ? * MON,TUE,WED,THU,FRI,SAT,SUN *)` sulla versione 5 del guard: ogni giorno prenota la lezione a sette giorni se il giorno è in `/prefs` (attualmente `MON/WED/FRI`: `08:00` con ripiego `07:00`). Senza preferenze salvate usa `BookingTime`. Una data in `/skip`, o un giorno tolto dalle preferenze, non si prenota.
+- La schedule su AWS usa `cron(0 0 ? * MON,TUE,WED,THU,FRI,SAT,SUN *)` sulla versione 6 del guard: ogni giorno prenota la lezione a sette giorni se il giorno è in `/prefs` (attualmente `MON/WED/FRI`: `08:00` con ripiego `07:00`). Senza preferenze salvate usa `BookingTime`. Una data in `/skip`, o un giorno tolto dalle preferenze, non si prenota.
 
 Rollback della sola schedule (lasciarla `DISABLED`): `update-schedule` con target
 `arn:aws:lambda:eu-north-1:163876584948:function:GymBooking-personale`, `Input`

@@ -71,18 +71,19 @@ def normalize_course_name(name):
 def format_week(gym_slots=None, courses=None, updated_at=None):
     slots_src = gym_slots if gym_slots is not None else GYM_SLOTS
     courses_src = courses if courses is not None else COURSES
-    lines = ['🗓️ Orari della palestra', '', '🏋️ Sala attrezzi (lun-ven, slot da 1 ora)']
+    lines = ['🗓️ Orari della palestra', '', '🏋️ Sala attrezzi', '(lun-ven, slot da 1 ora)']
     for emoji, name, start, end in PERIODS:
         slots = [a for a, _ in slots_src if start <= a < end]
         if slots:
-            lines.append(f'{emoji} {name}: ' + '  ·  '.join(slots))
+            lines.append(f'{emoji} {name}: ' + ' · '.join(slots))
     lines += ['', '🧘 Sala corsi']
     for day, name in DAY_NAMES.items():
+        lines += ['', f'📅 {name}']
         items = courses_src.get(day) or ()
         if items:
-            lines.append(f'• {name[:3]}: ' + '  ·  '.join(f'{a} {title}' for a, _, title in items))
+            lines.extend(f'• {a} {title}' for a, _, title in items)
         else:
-            lines.append(f'• {name[:3]}: nessun corso')
+            lines.append('• Nessun corso')
     footer = (f'ℹ️ Aggiornato dal portale il {updated_at}.' if updated_at
               else 'ℹ️ Dati di riferimento verificati sul portale il 2026-11-27.')
     lines += ['', '👉 Disponibilità in tempo reale: /disponibilita', footer]
@@ -117,7 +118,7 @@ def parse_times(text):
     times = [_normalize_time(item) for item in text.split(',')]
     if len(set(times)) != len(times) or any(item not in gym_times() for item in times):
         raise ValueError('Orari ammessi sala attrezzi: ' + ', '.join(gym_times())
-                         + '. Esempio: /prefs lun 07:00,12:30 (prima le 7, poi le 12:30)')
+                         + '\nEsempio: /prefs lun 07:00,12:30 (prima le 7, poi le 12:30)')
     return times
 
 
@@ -137,12 +138,16 @@ def format_prefs(prefs):
     if not prefs:
         return 'nessun giorno impostato: l’automazione non prenota'
     lines = []
+    has_fallback = False
     for day in DAYS:
         if day in prefs:
             times = [e['time'] for e in prefs[day]]
-            lines.append(f'• {DAY_NAMES[day]}: ' + ' → '.join(f'{period_of(t)[0]} {t}' for t in times)
-                         + (' (se pieno, passa al successivo)' if len(times) > 1 else ''))
-    return '\n' + '\n'.join(lines)
+            if len(times) > 1:
+                has_fallback = True
+            lines.append(f'• {DAY_NAMES[day]}: ' + ' → '.join(f'{period_of(t)[0]} {t}' for t in times))
+    if has_fallback:
+        lines.append('ℹ️ Se il primo orario è pieno, passo al successivo.')
+    return '\n'.join(lines)
 
 
 def resolve_times(prefs, date_iso, default_time=None):
